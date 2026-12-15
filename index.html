@@ -33,7 +33,32 @@
         <h2 id="name"></h2>
         <p id="instruments"></p>
       </div>
+      <div class="mixer">
+        <button type="button" id="mix" class="pill" aria-disabled="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h3c5.5 0 6.5 10 12 10h3M3 17h3c2 0 3.4-1.3 4.5-3M13.5 10c1.1-1.7 2.5-3 4.5-3h3M18 4l3 3-3 3M18 14l3 3-3 3"/>
+          </svg>
+          Mix it up
+        </button>
+        <progress id="progress" max="1" value="0" aria-label="Changing songs"></progress>
+      </div>
     </div>
+    <aside id="nudge" aria-label="Star this on GitHub">
+      <p>Like what you hear?</p>
+      <a class="pill" href="https://github.com/fomoPhil/infinite-lofi-beats" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#star-shape"/></svg>
+        Star this on GitHub
+      </a>
+      <button type="button" aria-label="Close" title="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
+      </button>
+    </aside>
+    <a id="star" class="pill" href="https://github.com/fomoPhil/infinite-lofi-beats" target="_blank" rel="noopener" aria-label="Star this on GitHub">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path id="star-shape" d="M12.0 3.3L14.5 9.2L20.9 9.8L16.1 14.0L17.5 20.3L12.0 17.0L6.5 20.3L7.9 14.0L3.1 9.8L9.5 9.2Z"/>
+      </svg>
+      <span>Star<span> this on GitHub</span></span>
+    </a>
     <div class="volume">
       <button type="button" id="mute" aria-label="Mute" title="Mute">
         <svg viewBox="0 0 24 24" aria-hidden="true">

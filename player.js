@@ -7,6 +7,9 @@ const level = document.querySelector("#level");
 const elapsed = document.querySelector("#elapsed");
 const meter = document.querySelector("#meter").getContext("2d");
 const error = document.querySelector("#error");
+const mixButton = document.querySelector("#mix");
+const progress = document.querySelector("#progress");
+const nudge = document.querySelector("#nudge");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let mix;
 let previousVolume = volume.value;
@@ -45,6 +48,48 @@ function prepare() {
 
 let upcoming = prepare();
 
+// The button rests while two songs overlap and while nothing is playing.
+function showBlend(done) {
+  const blending = done !== null;
+  const resting = String(blending || !mix);
+  if (mixButton.getAttribute("aria-disabled") !== resting) mixButton.setAttribute("aria-disabled", resting);
+  progress.classList.toggle("active", blending);
+  if (blending) progress.value = done;
+}
+
+// Ask for a star once the music is playing. Anyone who follows a star link
+// or closes the note is not asked again in this browser.
+const answered = "infinite-lofi-star";
+let asked = false;
+let nudgeTimer;
+try {
+  asked = localStorage.getItem(answered) !== null;
+} catch {
+  // Storage is blocked, so ask once per visit.
+}
+
+function ask() {
+  asked = true;
+  nudge.classList.add("active");
+  hideLater();
+}
+
+function hideLater() {
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(() => nudge.classList.remove("active"), 12000);
+}
+
+function answer() {
+  asked = true;
+  if (nudge.contains(document.activeElement)) play.focus();
+  nudge.classList.remove("active");
+  try {
+    localStorage.setItem(answered, "yes");
+  } catch {
+    // Nothing to remember it with.
+  }
+}
+
 function display(ctx) {
   const bins = new Uint8Array(mix.meter.frequencyBinCount);
   const started = ctx.currentTime;
@@ -54,6 +99,8 @@ function display(ctx) {
       .map(n => String(n).padStart(2, "0")).join(":");
     if (elapsed.textContent !== time) elapsed.textContent = time;
     showSong(mix.current());
+    showBlend(mix.blending());
+    if (seconds >= 3 && !asked) ask();
     if (!reducedMotion.matches) {
       mix.meter.getByteFrequencyData(bins);
       meter.clearRect(0, 0, 120, 50);
@@ -75,6 +122,7 @@ function stopPlayback() {
   meter.clearRect(0, 0, 120, 50);
   elapsed.textContent = "00:00:00";
   label(play, "Play", false);
+  showBlend(null);
   upcoming = prepare();
 }
 
@@ -116,4 +164,12 @@ mute.addEventListener("click", () => {
   setVolume();
 });
 setVolume();
+
+mixButton.addEventListener("click", () => mix?.mixItUp());
+for (const link of document.querySelectorAll("#star, #nudge a, #nudge button")) link.addEventListener("click", answer);
+for (const type of ["pointerenter", "focusin"]) nudge.addEventListener(type, () => clearTimeout(nudgeTimer));
+for (const type of ["pointerleave", "focusout"]) nudge.addEventListener(type, hideLater);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && nudge.classList.contains("active")) answer();
+});
 window.addEventListener("pagehide", () => { if (mix) stopPlayback(); });
