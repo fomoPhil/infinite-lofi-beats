@@ -14,7 +14,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   const pick = items => items[Math.floor(random() * items.length)];
   const change = (items, last) => pick(items.filter(item => item !== last));
   const scale = [0, 2, 4, 5, 7, 9, 11];
-  const vamps = [[5, 3, 5, 3], [5, 1, 5, 1], [3, 0, 3, 0], [1, 4, 1, 4]];
+  const vamps = [[5, 3], [5, 1], [3, 0], [1, 4]];
   const turns = [[1, 4, 2, 5], [5, 3, 1, 4], [3, 2, 1, 0], [5, 2, 3, 1]];
   const rhythm = ["Muted guitar", "Nylon guitar", "Tape strings", "Drawbar organ"];
   const colors = ["Muted brass", "Bamboo flute", "Vibraphone", "Hollow pluck", "Soft synth"];
@@ -27,11 +27,43 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
     return { rhythm, shape };
   }
 
+  // Keep the opening interval and its spacing. The answer enters one
+  // sixteenth later, then turns back toward home with a new cadence.
+  function respond({ rhythm, shape }) {
+    const cadence = pick([[14, 19, 26], [13, 17, 22], [15, 21, 25]]);
+    return {
+      rhythm: [rhythm[0] + 1, rhythm[1] + 1, ...cadence],
+      shape: [0, shape[1], shape[2], -Math.sign(shape[1]), 0],
+    };
+  }
+
+  // Plan the changes across whole sections. Establish a two-chord vamp,
+  // stretch the harmony in the break, then bring the original pair back.
+  function progression(phrases, key, nextKey) {
+    const pair = pick(vamps);
+    const [a, b] = pair;
+    const [c, d] = change(vamps, pair);
+    const turn = pick(turns);
+    const pivot = (nextKey - key + 12) % 12 === 7 ? 5 : 1;
+    const sections = [
+      [a, b, a, b, a, b, c, d],
+      [a, b, c, d, ...turn],
+      [c, d, c, d, ...turn],
+      [c, c, d, d, b, b, ...turn.slice(2)],
+      [...turn, c, d, a, b],
+    ];
+    if (phrases >= 7) sections.push([a, a, b, b, ...turn]);
+    if (phrases === 8) sections.push([c, d, a, b, c, d, c, d]);
+    sections.push([a, b, a, b, ...turn], [a, b, a, b, c, d, a, pivot]);
+    return sections;
+  }
+
   function song(last) {
     const home = last ? change(rhythm, last.home) : "Muted guitar";
     const contrast = home === "Tape strings" ? pick(["Nylon guitar", "Muted guitar"]) : "Tape strings";
     const lead = last ? change(colors, last.lead) : pick(["Muted brass", "Bamboo flute"]);
     const groove = last ? change(grooves, last.groove) : pick([grooves[0], grooves[2]]);
+    const call = motif();
     return {
       id: last ? last.id + 1 : 0,
       key: last ? (last.key + pick([5, 7])) % 12 : pick([0, 3, 5, 7, 8, 10]),
@@ -41,9 +73,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       keys: pick(["Felt piano", "Electric piano"]),
       bass: last ? change(["Upright", "Sub", "Finger bass"], last.bass) : "Sub",
       kit: last ? change(["Clap", "Rim", "Snare"], last.kit) : pick(["Clap", "Snare"]),
-      theme: pick(vamps),
-      turn: pick(turns),
-      call: motif(), response: motif(),
+      call, response: respond(call),
       pocket: pick([0.014, 0.022, 0.032]),
       bassLine: pick([[0, 0, 7, 0], [0, 7, 0, 12], [0, 12, 7, 0], [0, 0, 12, 7]]),
       phrases: pick([6, 7, 8]),
@@ -53,8 +83,14 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   // Keep common tones in place. Choose the inversion with the least travel.
   const bassRoot = (key, degree) => 26 + (key + scale[degree] + 10) % 12;
   let previous = [52, 56, 60, 64];
+  function chordSteps(degree, ninth) {
+    // Use the eleventh over iii instead of rubbing a flat ninth against the root.
+    if (degree === 4) return [2, 6, 8, 12];
+    return [ninth ? (degree === 2 ? 10 : 8) : 0, 2, 4, 6];
+  }
+
   function harmony(key, degree, ninth) {
-    const chord = degree === 4 ? [2, 6, 8, 12] : [ninth ? 8 : 0, 2, 4, 6];
+    const chord = chordSteps(degree, ninth);
     const pitches = chord.map(offset => 49 + (key + scale[(degree + offset) % 7] + 11) % 12);
     pitches.sort((a, b) => a - b);
     let best = Infinity;
@@ -125,32 +161,33 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   let current = song();
   while (true) {
     const next = song(current);
-    const themeFor = index => index === 2 || index === 4 ? current.turn : current.theme;
-    for (let phrase = 0; phrase <= current.phrases; phrase++) {
+    const sections = progression(current.phrases, current.key, next.key);
+    for (const [phrase, degrees] of sections.entries()) {
       const bridge = phrase === current.phrases;
       const breakdown = phrase === 3;
       const returning = phrase === current.phrases - 1;
-      const theme = themeFor(phrase);
-      const degrees = [...theme, ...(phrase === 1 || returning ? current.turn : theme)];
-      if (bridge) degrees[7] = (next.key - current.key + 12) % 12 === 7 ? 5 : 1;
       const answer = phrase % 2 === 1 && !bridge;
       const groove = phrase === 2 || phrase === 4 ? current.alternate : current.groove;
       const riff = pick([[2, 7, 10], [0, 6, 11], [3, 8, 14]]);
-      const call = melody(current.key, degrees, current.call, false);
-      const reply = melody(current.key, degrees.slice(4), current.response, true);
+      const invert = phrase === 2 || phrase === 4;
+      const call = melody(current.key, degrees, current.call, invert);
+      const reply = melody(current.key, degrees.slice(4), current.response, invert);
       const pickups = pick([[1, 7], [2, 6], [3, 7]]);
       // Leave the blend and the first half of the breakdown to breathe.
       const fillBar = bridge ? -1 : breakdown ? 7 : phrase === 0 ? 3 : pick([3, 7, 7, -1]);
       const automate = mixPhrase(breakdown, returning, bridge);
+      // Let one side of the dialogue trail into the gap. Leave the blend dry.
+      const echoBar = bridge ? -1 : breakdown ? 5 : pick([1, 5]);
+      const loosen = breakdown ? 0.013 : returning ? -0.011 : pick([-0.012, -0.008, 0.008, 0.012]);
       for (let bar = 0; bar < 8; bar++) {
         const mix = bridge ? (bar + 0.5) / 8 : 0;
         const active = mix < 0.5 ? current : next;
         const feel = mix < 0.5 ? groove : next.groove;
         const side = bar % 2;
         const degree = degrees[bar];
-        const notes = harmony(current.key, degree, bar % 4 !== 3);
+        const notes = harmony(current.key, degree, bar % 4 !== 3 || degree === degrees[bar - 1]);
         const bass = bassRoot(current.key, degree);
-        const nextDegree = degrees[bar + 1] ?? themeFor(phrase + 1)[0];
+        const nextDegree = degrees[bar + 1] ?? sections[phrase + 1]?.[0] ?? degree;
         const following = bassRoot(current.key, nextDegree);
         const events = [];
         const turnaround = bar % 4 === 3;
@@ -158,11 +195,15 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         const hasFill = bar === fillBar;
         const push = 0.006 * Math.sin(bar * Math.PI / 2);
         function add(voice, step, velocity, note, length, pan = 0, lag = 0, level = 1) {
-          const swing = step % 4 === 2 ? feel.swing : (step % 2 ? feel.swing * 0.48 : 0);
           const grid = step / 4;
-          const pocket = voice === "Kick" ? push : voice === "Hat" ? -0.007 : lag;
+          // The band leans together for four bars, then pulls back. Keep
+          // the kick's own touch and let the offbeats share the same swing.
+          const lean = Math.sin(Math.PI * (bar + grid / 4) / 4);
+          const swing = (feel.swing + loosen * lean) * (step % 4 === 2 ? 1 : step % 2 ? 0.48 : 0);
+          const pocket = voice === "Kick" ? push : (voice === "Hat" ? -0.007 : lag) + 0.32 * loosen * lean;
           const time = Math.max(0, grid + swing + pocket + (random() - 0.5) * 0.009);
-          const event = { voice, time, level, velocity: velocity * (0.94 + random() * 0.06), note, length, pan };
+          const touch = (0.94 + random() * 0.06) * (voice === "Kick" ? 1 : 1 + 0.045 * lean);
+          const event = { voice, time, level, velocity: Math.min(1, velocity * touch), note, length, pan };
           events.push(event);
           return event;
         }
@@ -241,22 +282,25 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
           accompany(layer, returning ? 0.54 : 0.42);
         }
 
-        const lead = answer ? current.reply : active.lead;
         const response = bar >= 4;
+        const trading = !bridge && response !== answer;
+        const lead = trading ? current.reply : active.lead;
         const phraseBar = bar % 4;
         // The second half borrows the contour, shifts the entrance and
         // trims notes. A short answer across the rests completes the hook.
         if (!sparse && phraseBar < 2) {
-          const line = response !== answer ? reply : call;
+          const line = trading ? reply : call;
           line.forEach(({ tick, note, length }, i) => {
-            if (Math.floor(tick / 16) !== phraseBar || (response && i === 1)) return;
+            if (Math.floor(tick / 16) !== phraseBar || (response && i === 2)) return;
             const landing = i === line.length - 1 || i === 2;
             if (landing) {
               const candidates = notes.flatMap(n => [n, n + 12]).filter(n => n >= 55 && n <= 72);
               note = candidates.reduce((a, b) => Math.abs(b - note) < Math.abs(a - note) ? b : a);
             }
             const attack = [0.68, 0.43, 0.58, 0.51, 0.62][i];
-            add(lead, tick % 16, attack, note, length, response ? 0.21 : -0.24, 0.012);
+            const event = add(lead, tick % 16, attack, note, length, response ? 0.21 : -0.24, 0.012);
+            if (i === 0 && !bridge) event.air = (trading ? 0.7 : 0.42) + random() * 0.3;
+            if (i === line.length - 1 && bar === echoBar) event.echo = true;
           });
         } else if (!sparse && phraseBar === 2 && (response || returning)) {
           add(lead, 6, 0.47, notes[3], 0.55, -0.14);
@@ -269,7 +313,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
           if (phrase > 0) choices.push("Electric piano");
           const voice = change(choices.filter(v => v !== kit && v !== lead && v !== backing), lastFill);
           lastFill = voice;
-          const intervals = nextDegree === 4 ? [0, 2, 6, 8, 12] : [0, 2, 4, 6, 8];
+          const intervals = [0, ...chordSteps(nextDegree, true)];
           const shared = notes.slice(1).filter(n => intervals.some(offset =>
             (current.key + scale[(nextDegree + offset) % 7]) % 12 === n % 12));
           const land = pick(shared.length ? shared : notes.slice(1));

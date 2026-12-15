@@ -274,11 +274,21 @@ function createStudio(ctx, beat, random) {
     if (!bass) {
       const level = new GainNode(ctx, { gain: event.level ?? 1 });
       output.connect(level).connect(lead ? accents : guitar ? guitarBody : keys);
+      // Only this note feeds the extra delay. Earlier tails stay intact.
+      if (event.echo) level.connect(new GainNode(ctx, { gain: 1.15 })).connect(dark);
     }
     const hz = 440 * 2 ** ((note - 69) / 12);
     const duration = length * beat;
     const release = bass ? 0.12 : muted ? 0.072 : 0.49;
     const touch = v * (0.93 + 0.12 * random());
+
+    if (event.air) {
+      // A short brushed texture blooms behind the opening attack of a line.
+      // It follows the instrument through the tape and room, then dies away.
+      const air = event.air * touch;
+      noiseBurst(output, time, 1640, 1.2, 0.016 * air, 0.11, 0.56);
+      noiseBurst(output, time + 0.046, 3810, 1.7, 0.009 * air, 0.18, 0.53);
+    }
 
     // A short slide on connected bass notes. A fresh downbeat stays firm.
     const slide = bass && previousBass && event.time > 0.1 && time - previousBass.end < 0.25

@@ -109,6 +109,71 @@ function checkFills() {
   check(voices.size >= 4 && shapes.size >= 4, "Fills lack instrumental or rhythmic variety");
 }
 
+function checkDevelopment() {
+  const stream = compose(seeded());
+  const bars = Array.from({ length: 512 }, () => stream.next().value);
+  const lead = bar => bar.events.filter(e => e.voice === bar.lead);
+  const root = bar => bar.events.find(e => e.note < 48 && e.time < 0.1).note;
+  const direction = bar => Math.sign(lead(bar)[1].note - lead(bar)[0].note);
+  let shared = 0, held = 0;
+  for (const [i, bar] of bars.entries()) {
+    if (i) {
+      const before = bars[i - 1].notes;
+      for (const [j, note] of bar.notes.entries()) {
+        check(Math.abs(note - before[j]) <= 5, "Voicing jumps more than a fourth");
+        if (before.some(n => n % 12 === note % 12)) {
+          shared++;
+          if (before.includes(note)) held++;
+        }
+      }
+    }
+    if (i % 8 || bar.bridge) continue;
+    const section = bars.slice(i, i + 8);
+    const air = section.flatMap(b => b.events.filter(e => e.air));
+    const echoes = section.flatMap(b => b.events.filter(e => e.echo));
+    check(air.length >= 1 && air.length <= 2 && echoes.length === 1, "Overcrowded or missing texture");
+    if (lead(bar).length) {
+      const reply = bars[i + 4];
+      check(bar.lead !== reply.lead && direction(bar) === direction(reply), "Unrelated answer");
+      const spacing = b => Math.round((lead(b)[1].time - lead(b)[0].time) * 4);
+      check(spacing(bar) === spacing(reply), "Answer lost its rhythmic fingerprint");
+      check(Math.abs(lead(bar)[0].time - lead(reply)[0].time) > 0.1, "Answer repeats on the same beat");
+    }
+  }
+  check(held > shared * 0.95, "Unnecessary octave jumps");
+  const opening = bars.slice(0, 16).map(root);
+  check(opening[0] === opening[2] && opening[1] === opening[3], "Missing opening vamp");
+  check(new Set(opening.slice(8)).size >= 4, "Harmony never develops");
+  check(direction(bars[0]) === -direction(bars[16]), "Missing inverted motif");
+  check(root(bars[24]) === root(bars[25]) && root(bars[26]) === root(bars[27]), "Break needs longer chords");
+
+  // Compare the same hat position four bars apart, within the same groove.
+  const offbeat = bar => bar.events.find(e => e.voice === "Hat" && Math.abs(e.time - 0.5) < 0.12);
+  const early = offbeat(bars[2]), late = offbeat(bars[6]);
+  check(Math.abs(early.time - late.time) > 0.007 && Math.abs(early.time - late.time) < 0.05, "Swing variation");
+  check(early.velocity > late.velocity && early.velocity - late.velocity < 0.1, "Hat touch variation");
+}
+
+async function checkTexture() {
+  const rate = 44100;
+  async function render(air) {
+    const ctx = new OfflineAudioContext(1, rate * 3, rate);
+    const studio = createStudio(ctx, 60 / 74, seeded());
+    studio.schedule({ events: [{ voice: "Soft synth", time: 0, velocity: 0.7, note: 64,
+      length: 0.65, pan: 0, air }] }, 0);
+    return (await ctx.startRendering()).getChannelData(0);
+  }
+  const dry = await render(0), bloom = await render(1);
+  const delta = bloom.map((v, i) => v - dry[i]);
+  const rms = (start, end) => {
+    const part = delta.subarray(start * rate, end * rate);
+    return Math.sqrt(part.reduce((sum, v) => sum + v * v, 0) / part.length);
+  };
+  const peak = rms(0.1, 0.2);
+  check(peak > 0.0001 && peak < 0.01 && rms(0, 0.04) < peak * 0.4, "Texture attack");
+  check(rms(2.6, 3) < peak * 0.001, "Texture did not decay to silence");
+}
+
 function checkAutomation() {
   const stream = compose(seeded());
   const bounds = { chords: [-36, 3], hats: [-7, 1.5], bass: [-3.5, 1.5], echo: [0.6, 1.9], room: [0.17, 0.681] };
@@ -346,6 +411,8 @@ function checkStrings(rate) {
 async function run() {
   checkPhrasing();
   checkFills();
+  checkDevelopment();
+  await checkTexture();
   checkAutomation();
   await checkPartMix();
   await checkBass();
