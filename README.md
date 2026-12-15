@@ -21,7 +21,7 @@ The timer counts the whole session. The song title changes during each transitio
 
 ## How the mix evolves
 
-The first song opens with muted guitar, sub bass, and either flute or brass. Around 13 seconds in, a second guitar part, bowed strings, and percussion widen the sound. Around 26 seconds in, short synth chords take over. Later the arrangement pulls back to a single nylon guitar over the rhythm section.
+The first song opens with muted guitar, sub bass, and a lead voice (muted brass, bamboo flute, midnight koto, or porch melodica). Around 13 seconds in, a second guitar part, bowed strings, and percussion widen the sound. Around 26 seconds in, contrast chords take over. Later the arrangement pulls back to a single nylon guitar over the rhythm section.
 
 The cat breathes, twitches an ear, and curls its tail. Clouds drift, birds pass, plants sway, apartment lights switch on and off, and now and then a ferry crosses the bay. The background pauses in hidden tabs. Turn on reduced motion in your system settings for a still scene.
 

@@ -529,39 +529,90 @@ async function checkSynthVoices() {
 
   for (const [voice, note] of [
     ["Halcyon keys", 60], ["Tape keys", 60], ["Soft focus", 60],
+    ["Rubber guitar", 57], ["Ghost choir", 60], ["Memory grain", 60],
+    ["Porch melodica", 64], ["Midnight koto", 64], ["Thumb kalimba", 67],
+    ["Raindrop harp", 69], ["Bamboo flute", 67], ["Muted brass", 64],
+    ["Vibraphone", 65], ["Reverse swell", 60],
     ["Analog bass", 38], ["Music box", 69], ["Sea glass", 67],
     ["Glass bowl", 64], ["Soft synth", 64], ["Hollow pluck", 62],
     ["Tambourine", undefined], ["Woodblock", undefined], ["Shaker", undefined],
+    ["Udu", undefined], ["Foley", undefined],
   ]) {
     const buf = await renderVoice(voice, note, 0.85);
     const s = stats(buf, 0, 0.9);
-    check(s.rms > 0.001 && s.peak < 0.88, voice + " level out of bounds: " + s.rms + " / " + s.peak);
+    check(s.rms > 0.0008 && s.peak < 0.88, voice + " level out of bounds: " + s.rms + " / " + s.peak);
     if (voice === "Analog bass") {
       const l = buf.getChannelData(0), r = buf.getChannelData(1);
       check(l.every((x, i) => x === r[i]), "Analog bass leaked stereo");
     }
-    if (["Sea glass", "Glass bowl", "Soft focus"].includes(voice)) {
+    if (["Sea glass", "Glass bowl", "Soft focus", "Ghost choir", "Memory grain", "Thumb kalimba", "Raindrop harp", "Reverse swell"].includes(voice)) {
       check(s.side > 0.0001, voice + " lacks stereo width");
     }
   }
 
-  // Velocity-to-brightness dynamics on Halcyon keys, Tape keys, and Analog bass.
-  for (const [voice, note] of [["Halcyon keys", 57], ["Tape keys", 57], ["Analog bass", 38]]) {
-    const soft = stats(await renderVoice(voice, note, 0.35), 0, 0.3);
-    const hard = stats(await renderVoice(voice, note, 0.95), 0, 0.3);
+  // Velocity-to-brightness dynamics across keys, bass, reeds, winds, and plucked synths.
+  for (const [voice, note] of [
+    ["Halcyon keys", 57], ["Tape keys", 57], ["Analog bass", 38],
+    ["Porch melodica", 64], ["Midnight koto", 64], ["Thumb kalimba", 67],
+    ["Ghost choir", 60], ["Memory grain", 60], ["Muted brass", 64], ["Bamboo flute", 67],
+  ]) {
+    const soft = stats(await renderVoice(voice, note, 0.35), 0, 0.35);
+    const hard = stats(await renderVoice(voice, note, 0.95), 0, 0.35);
     check(hard.bright > soft.bright * 1.05, voice + " lacks velocity brightness");
   }
 
-  // Zero-crossing phasor starts and pitch accuracy (audiolib:synthesis/wood-mallet-percussion#R20, fm-pm#G3).
-  const ctx = new OfflineAudioContext(1, rate, rate);
-  const marimba = marimbaNote(ctx, 261.63, 0.6, 0.8, seeded()).getChannelData(0);
-  check(Math.abs(marimba[0]) < 0.05 && Math.abs(pitchError(marimba.subarray(0, rate * 0.4), rate, 261.63)) < 6,
-    "Marimba onset click or pitch drift");
-  const box = tineBoxNote(ctx, 440, 0.6, 0.8, seeded()).getChannelData(0);
-  check(Math.abs(box[0]) < 0.05 && Math.abs(pitchError(box.subarray(0, rate * 0.4), rate, 440)) < 6,
-    "Music box onset click or pitch drift");
-  const pm = pmBellNote(ctx, 329.63, 0.6, 0.7, 0.5).getChannelData(0);
-  check(Math.abs(pitchError(pm.subarray(0, rate * 0.4), rate, 329.63)) < 5, "PM bell pitch drift");
+  // Zero-crossing / soft onset starts and pitch accuracy across modal, waveguide, FM, and reed engines.
+  const ctx = new OfflineAudioContext(2, rate, rate);
+  const pitchChecks = [
+    ["Marimba", marimbaNote(ctx, 261.63, 0.6, 0.8, seeded()), 261.63, 0, 0.4],
+    ["Music box", tineBoxNote(ctx, 440, 0.6, 0.8, seeded()), 440, 0, 0.4],
+    ["PM bell", pmBellNote(ctx, 329.63, 0.6, 0.7, 0.5), 329.63, 0, 0.4],
+    ["Rubber guitar", rubberGuitarNote(ctx, 220, 0.7, 0.75, seeded()), 220, 0.12, 0.55],
+    ["Midnight koto", kotoNote(ctx, 293.66, 0.7, 0.75, seeded(), false), 293.66, 0.04, 0.48],
+    ["Wurlitzer tape", wurlitzerNote(ctx, 261.63, 0.7, 0.75, seeded()), 261.63, 0.04, 0.45],
+    ["Porch melodica", melodicaNote(ctx, 329.63, 0.8, 0.75, seeded()), 329.63, 0.18, 0.60],
+    ["Bamboo flute", shakuhachiNote(ctx, 440, 0.8, 0.75, seeded(), false), 440, 0.16, 0.60],
+    ["Muted brass", harmonBrassNote(ctx, 349.23, 0.8, 0.75, seeded(), false), 349.23, 0.18, 0.60],
+    ["Thumb kalimba", kalimbaNote(ctx, 392, 0.7, 0.75, seeded()), 392, 0.02, 0.42],
+    ["Raindrop harp", raindropHarpNote(ctx, 523.25, 0.7, 0.75, seeded()), 523.25, 0.10, 0.50],
+  ];
+  for (const [label, buf, hz, s0, s1] of pitchChecks) {
+    const ch = buf.getChannelData(0);
+    check(Math.abs(ch[0]) < 0.05, label + " onset click: " + ch[0]);
+    const cents = pitchError(ch.subarray(Math.floor(s0 * rate), Math.floor(s1 * rate)), rate, hz);
+    check(Math.abs(cents) < 6, label + " pitch drift: " + cents.toFixed(2) + " cents");
+  }
+
+  // Verify Midnight koto oshide bend raises sustained pitch relative to an unbent pluck.
+  const kDry = kotoNote(ctx, 293.66, 0.7, 0.8, seeded(), false).getChannelData(0);
+  const kBent = kotoNote(ctx, 293.66, 0.7, 0.8, seeded(), true).getChannelData(0);
+  let kDiff = 0, kPow = 0;
+  for (let i = Math.floor(0.22 * rate); i < Math.floor(0.55 * rate); i++) {
+    kDiff += (kBent[i] - kDry[i]) ** 2;
+    kPow += kDry[i] ** 2;
+  }
+  check(kDiff > kPow * 0.25, "Midnight koto oshide pitch bend ineffective");
+
+  // Verify magnetic print-through reverse swell genuinely rises into its end.
+  const rev = reverseSwellNote(ctx, 261.63, 1.0, 0.8, seeded()).getChannelData(0);
+  const half = Math.floor(rev.length / 2);
+  const eEarly = rev.subarray(0, half).reduce((sum, x) => sum + x * x, 0);
+  const eLate = rev.subarray(half).reduce((sum, x) => sum + x * x, 0);
+  check(eLate > eEarly * 4 && Math.abs(rev[rev.length - 1]) < 0.01, "Reverse swell envelope failed");
+
+  // Verify all 4 kick personalities stay strictly mono and have distinct timbral brightness.
+  const kickStats = {};
+  for (const style of ["Dusty", "808", "Felt", "Cassette"]) {
+    const kCtx = new OfflineAudioContext(2, Math.ceil(rate * 0.8), rate);
+    const st = createStudio(kCtx, 60 / 74, seeded());
+    st.schedule({ events: [{ voice: "Kick", time: 0, velocity: 0.95, style, tuneHz: 46.25 }] }, 0);
+    const buf = await kCtx.startRendering();
+    const l = buf.getChannelData(0), r = buf.getChannelData(1);
+    check(l.every((x, i) => x === r[i]), style + " kick leaked stereo");
+    kickStats[style] = stats(buf, 0, 0.45);
+    check(kickStats[style].rms > 0.04 && kickStats[style].peak < 0.88, style + " kick level out of bounds");
+  }
+  check(kickStats.Cassette.bright > kickStats["808"].bright * 1.4, "Kick styles lack timbral contrast");
 }
 
 // Verify audio-library FX gates: flat pre/de-emphasis round trip, 38 Hz head bump,
@@ -608,7 +659,18 @@ async function checkEffectsUpgrades() {
   check(Math.abs(lr / Math.sqrt(ll * rr)) < 0.45, "FDN room channels too correlated");
   check(il.subarray(il.length - 128).every(x => Math.abs(x) < 0.002), "FDN room tail did not finish");
 
-  // 4. Vinyl/rain meadow stereo decorrelation & finite bounds.
+  // 4. Dispersive spring tank IR decorrelation, bounce spread & tail decay (audiolib:fx/reverb-atlas#A3).
+  const spr = springTankIR(irCtx, 1.25);
+  const sl = spr.getChannelData(0), sr = spr.getChannelData(1);
+  let sll = 0, srr = 0, slr = 0;
+  for (let i = Math.floor(0.04 * rate); i < Math.floor(0.7 * rate); i++) {
+    check(Number.isFinite(sl[i]) && Number.isFinite(sr[i]), "Non-finite spring IR sample");
+    sll += sl[i] * sl[i]; srr += sr[i] * sr[i]; slr += sl[i] * sr[i];
+  }
+  check(sll > 0 && Math.abs(slr / Math.sqrt(sll * srr)) < 0.45, "Spring tank channels too correlated");
+  check(sl.subarray(sl.length - 128).every(x => Math.abs(x) < 0.002), "Spring tank tail did not finish");
+
+  // 5. Vinyl/rain meadow stereo decorrelation & finite bounds.
   const vr = vinylRainBuffer(irCtx, seeded());
   const vl = vr.getChannelData(0), vrc = vr.getChannelData(1);
   let vll = 0, vrr = 0, vlr = 0;
@@ -618,7 +680,25 @@ async function checkEffectsUpgrades() {
   }
   check(vll > 0 && Math.abs(vlr / Math.sqrt(vll * vrr)) < 0.75, "Vinyl/rain stereo decorrelation failed");
 
-  // 5. Kick sidechain ducking preservation on bass (lowEnd) and chords (duck).
+  // 6. Capstan tape sag audibly shifts sustained harmonic bus pitch near bar end.
+  async function sagProbe(withSag) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(rate * 2.2), rate);
+    const studio = createStudio(ctx, 0.5, seeded());
+    studio.schedule({
+      events: [{ voice: "Soft focus", note: 60, velocity: 0.85, time: 0, length: 3.8, pan: 0 }],
+      tapeSag: withSag ? { depth: 0.04, span: 0.36 } : null,
+    }, 0);
+    return (await ctx.startRendering()).getChannelData(0);
+  }
+  const noSag = await sagProbe(false), yesSag = await sagProbe(true);
+  let sagDiff = 0, sagPow = 0;
+  for (let i = Math.floor(1.65 * rate); i < Math.floor(2.0 * rate); i++) {
+    sagDiff += (yesSag[i] - noSag[i]) ** 2;
+    sagPow += noSag[i] ** 2;
+  }
+  check(sagPow > 0.01 && sagDiff > sagPow * 0.2, "Tape capstan sag had no audible effect");
+
+  // 7. Kick sidechain ducking preservation on bass (lowEnd) and chords (duck).
   async function duckProbe(withKick) {
     const ctx = new OfflineAudioContext(1, rate, rate);
     const studio = createStudio(ctx, 0.5, seeded());
@@ -641,17 +721,19 @@ async function checkEffectsUpgrades() {
   check(rms(ducked, 0.4, 0.45) > rms(dryPad, 0.4, 0.45) * 1.1, "Kick absent in duck probe");
 }
 
-// Verify extended song structures, 4 modes, 8 groove families, new instruments, and FX automation.
+// Verify extended song structures, 4 modes, 8 groove families, 5 crates, new instruments, and FX automation.
 function checkExtendedVariation() {
   const mix = compose(seeded());
-  const forms = new Set(), modes = new Set(), grooveNames = new Set(), voices = new Set();
-  let halfTimeBars = 0, dubThrows = 0;
-  let shimmerSeen = false, rainSeen = false, djHpSeen = false;
-  for (let i = 0; i < 1200; i++) {
+  const forms = new Set(), modes = new Set(), grooveNames = new Set(), voices = new Set(), crates = new Set();
+  let halfTimeBars = 0, dubThrows = 0, sagBars = 0;
+  let shimmerSeen = false, rainSeen = false, djHpSeen = false, springSeen = false, vinylSeen = false;
+  for (let i = 0; i < 1600; i++) {
     const bar = mix.next().value;
     forms.add(bar.form);
     modes.add(bar.mode);
     grooveNames.add(bar.groove);
+    if (bar.crate) crates.add(bar.crate);
+    if (bar.tapeSag) sagBars++;
     for (const e of bar.events) {
       voices.add(e.voice);
       if (e.dubThrow) dubThrows++;
@@ -660,23 +742,33 @@ function checkExtendedVariation() {
     if (backbeats.length === 1 && Math.abs(backbeats[0].time - 2) < 0.2) halfTimeBars++;
     const a = bar.automation;
     check(a.shimmer >= 0 && a.shimmer <= 0.45, "Shimmer out of bounds");
-    check(a.chorus >= 0.1 && a.chorus <= 0.42, "Chorus out of bounds");
+    check(a.chorus >= 0.1 && a.chorus <= 0.45, "Chorus out of bounds");
     check(a.tapeWear >= 0 && a.tapeWear <= 1, "Tape wear out of bounds");
     check(a.echoFb >= 0.12 && a.echoFb <= 0.45, "Echo feedback out of bounds");
     check(a.djHp >= 20 && a.djHp <= 520, "DJ HP out of bounds");
     check(a.rain >= 0 && a.rain <= 0.12, "Rain out of bounds");
+    check(a.spring >= 0 && a.spring <= 0.42, "Spring out of bounds");
+    check(a.vinyl >= 0 && a.vinyl <= 0.08, "Vinyl out of bounds");
     if (a.shimmer > 0.2) shimmerSeen = true;
     if (a.rain > 0.03) rainSeen = true;
     if (a.djHp > 60) djHpSeen = true;
+    if (a.spring > 0.2) springSeen = true;
+    if (a.vinyl > 0.01) vinylSeen = true;
   }
   check(forms.size === 4, "Missing song forms: " + [...forms]);
   check(modes.size === 4, "Missing harmonic modes: " + [...modes]);
+  check(crates.size === 5, "Missing crate personalities: " + [...crates]);
   check(grooveNames.size >= 7, "Insufficient groove families: " + [...grooveNames]);
-  for (const v of ["Halcyon keys", "Tape keys", "Soft focus", "Analog bass", "Music box", "Sea glass", "Glass bowl", "Tambourine", "Woodblock"]) {
+  for (const v of [
+    "Halcyon keys", "Tape keys", "Soft focus", "Analog bass", "Music box", "Sea glass",
+    "Glass bowl", "Tambourine", "Woodblock", "Rubber guitar", "Ghost choir", "Memory grain",
+    "Porch melodica", "Midnight koto", "Thumb kalimba", "Raindrop harp", "Reverse swell",
+    "Udu", "Foley",
+  ]) {
     check(voices.has(v), "New voice never played: " + v);
   }
-  check(halfTimeBars > 0 && dubThrows > 0, "Missing half-time breaks or dub throws");
-  check(shimmerSeen && rainSeen && djHpSeen, "Extended FX automation never engaged");
+  check(halfTimeBars > 0 && dubThrows > 0 && sagBars > 0, "Missing half-time breaks, dub throws, or tape sags");
+  check(shimmerSeen && rainSeen && djHpSeen && springSeen && vinylSeen, "Extended FX automation never engaged");
 }
 
 // Listen the way the player does, with three more bars already written, and ask

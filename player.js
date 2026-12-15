@@ -29,8 +29,14 @@ function showSong(song) {
   lastPart = part;
   if (lastTrack === song.track) return;
   const choose = list => list[Math.floor(Math.random() * list.length)];
-  const color = choose(["Amber", "Velvet", "Quiet", "Violet", "Golden", "Rose", "Summer", "Paper", "Faded", "Soft"]);
-  const scene = choose(["Skyline", "Sunday", "Lanterns", "Terrace", "Waves", "Skies", "Letters", "Clouds", "Windows", "Harbor"]);
+  const color = choose([
+    "Amber", "Velvet", "Quiet", "Violet", "Golden", "Rose", "Summer", "Paper",
+    "Faded", "Soft", "Indigo", "Warm", "Mossy", "Dusk", "Cedar", "Misty",
+  ]);
+  const scene = choose([
+    "Skyline", "Sunday", "Lanterns", "Terrace", "Waves", "Skies", "Letters",
+    "Clouds", "Windows", "Harbor", "Courtyard", "Porch", "Alley", "Tea", "Rain", "Cassette",
+  ]);
   document.querySelector("#name").textContent = color + " " + scene;
   lastTrack = song.track;
 }
