@@ -679,6 +679,134 @@ function checkExtendedVariation() {
   check(shimmerSeen && rainSeen && djHpSeen, "Extended FX automation never engaged");
 }
 
+// Listen the way the player does, with three more bars already written, and ask
+// for a change now and then. The unheard bars are dropped.
+function checkRequests() {
+  const random = seeded();
+  const mix = compose(random);
+  const lengths = new Set();
+  const bass = bar => bar.events.find(e => e.note < 48 && e.time < 0.1);
+  let queue = [];
+  let asked, last, root;
+  let blended = 0;
+  let requests = 0;
+  for (let i = 0; i < 6000; i++) {
+    while (queue.length < 4) queue.push(mix.next().value);
+    const bar = queue.shift();
+    if (last) {
+      check(bar.notes.every((n, j) => Math.abs(n - last.notes[j]) <= 5), "Voicing jumps at a request");
+      check(bar.track === last.track || (bar.bridge && bar.track === last.track + 1), "Skipped a song");
+    }
+    const kicks = bar.events.filter(e => e.voice === "Kick");
+    check(kicks[0].time < 0.1 && kicks.every((e, j) => !j || e.time - kicks[j - 1].time > 0.15), "Uneven kick after a request");
+    check(bar.events.filter(e => e.note < 48 && e.time < 0.1).length === 1, "Missing or doubled bass after a request");
+    if (asked && last === asked) {
+      check(bar.bridge, "Blend waited for the next bar");
+      check(bass(bar).note === root, "Bass walked into a different chord");
+      check(Math.abs(bar.automation.chords - asked.automation.chords) <= 18, "Abrupt sweep at a request");
+      check(Math.abs(bar.automation.width - asked.automation.width) <= 0.5, "Abrupt width at a request");
+    }
+    if (bar.bridge) blended++;
+    else if (blended) {
+      check(bar.bar === 0, "New song starts partway through a phrase");
+      if (asked) {
+        lengths.add(blended);
+        check(blended >= 4 && blended < 8 && (asked.bar + 1 + blended) % 4 === 0, "Blend misses the four-bar line");
+        check(bar.track === asked.track + 1, "Request skipped a song");
+        check(bar.groove !== asked.groove && bar.keys !== asked.keys && bass(bar).voice !== bass(asked).voice,
+          "Request kept the same beat or instruments");
+        check(bar.events.filter(e => ["Hat", "Shaker"].includes(e.voice)).length > 4, "Beat drops out after a request");
+        requests++;
+      } else {
+        check(blended === 8, "Unasked blend changed length");
+      }
+      asked = null;
+      blended = 0;
+    }
+    if (!bar.bridge && !asked && random() < 0.04) {
+      asked = bar;
+      root = bass(queue[0]).note;
+      queue = [mix.next(bar).value];
+    }
+    last = bar;
+  }
+  check(requests > 100 && lengths.size === 4, "Requests were ignored");
+}
+
+function songLength() {
+  const mix = compose(seeded());
+  let bars = 0;
+  while (!mix.next().value.bridge) bars++;
+  return bars;
+}
+
+// Bars that are taken back before they play must leave nothing behind.
+async function checkRewind() {
+  const rate = 44100;
+  const length = 4 * 60 / 74;
+  const stream = compose(seeded());
+  const bars = Array.from({ length: 16 }, () => stream.next().value);
+  async function render(detour) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(4 * length * rate), rate);
+    let random = seeded();
+    const studio = createStudio(ctx, 60 / 74, () => random());
+    function write(numbers, start) {
+      numbers.forEach((n, i) => {
+        random = seeded();
+        studio.schedule(bars[n], (start + i) * length);
+      });
+    }
+    write([8], 0);
+    if (detour) {
+      write([9, 10, 11], 1);
+      studio.rewind(length);
+    }
+    write([4, 5, 6], 1);
+    return ctx.startRendering();
+  }
+  const a = await render(false), b = await render(true);
+  for (const channel of [0, 1]) {
+    const x = a.getChannelData(channel), y = b.getChannelData(channel);
+    check(x.some(v => Math.abs(v) > 0.05), "Nothing to compare");
+    check(x.every((v, i) => Math.abs(v - y[i]) < 0.0001), "A dropped bar can still be heard");
+  }
+}
+
+// Play offline, pausing twice a bar to look in. Ask for a change partway
+// through the fifth bar and follow it to the end.
+async function checkMixItUp(skipped) {
+  const rate = 44100;
+  const beat = 60 / 74;
+  const length = 4 * beat;
+  const ctx = new OfflineAudioContext(2, Math.ceil(14 * length * rate), rate);
+  const music = compose(seeded());
+  for (let i = 0; i < skipped; i++) music.next();
+  const mix = startMix(ctx, 1, music);
+  const visits = [];
+  for (let i = 0; i < 27; i++) {
+    ctx.suspend((i + 0.5) * length / 2 + 0.06).then(() => {
+      if (i === 9 || i === 12) mix.mixItUp();
+      const { track, bridge } = mix.current();
+      visits.push({ done: mix.blending(), track, bridge });
+    }).finally(() => ctx.resume());
+  }
+  const audio = await ctx.startRendering();
+  const busy = visits.filter(v => v.done !== null);
+  check(visits[9].done === 0, "Progress should start with the press");
+  check(visits.every((v, i) => i === 9 || (v.done !== null) === v.bridge), "Progress should show only while songs overlap");
+  check(busy.every((v, i) => !i || v.done > busy[i - 1].done), "Progress went backward");
+  check(busy.length > 7 && busy.length < 17, "Blend should take four to eight bars");
+  check(visits[9].track === 0 && visits.at(-1).track === 1, "A second press started another change");
+  for (const channel of [0, 1]) {
+    const data = audio.getChannelData(channel);
+    check(data.every(x => Math.abs(x) < 0.9), "Clipped or nonfinite output");
+    const windowSize = Math.floor(rate * beat / 2);
+    for (let start = windowSize; start + windowSize <= data.length; start += windowSize) {
+      check(data.subarray(start, start + windowSize).some(x => Math.abs(x) > 0.003), "Gap while mixing it up");
+    }
+  }
+}
+
 async function run() {
   checkDensity();
   await checkStereo();
@@ -691,6 +819,7 @@ async function run() {
   await checkPartMix();
   await checkBass();
   checkMix();
+  checkRequests();
   checkExtendedVariation();
   await checkSynthVoices();
   await checkEffectsUpgrades();
@@ -701,6 +830,10 @@ async function run() {
   await checkMaster();
   await checkTransition(44100);
   await checkTransition(48000);
+  await checkRewind();
+  await checkMixItUp(0);
+  // Ask in the last bar before the song's own blend, which is already written.
+  await checkMixItUp(songLength() - 5);
 }
 
 const result = document.querySelector("#result");

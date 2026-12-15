@@ -142,6 +142,8 @@ function trigHash(seed, songId, phrase, bar, lane, step) {
 }
 
 // One pull writes one bar. Only the current song and its successor are kept.
+// Pass a bar back in to leave its song early: the next bar starts a blend of
+// four to seven bars from there, and anything written after it is forgotten.
 function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) {
   const sessionSeed = Math.floor(random() * 0xffffffff) >>> 0;
   const pick = items => items[Math.floor(random() * items.length)];
@@ -325,18 +327,18 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       rain: form === "Late Night" && bridge ? 0.03 : 0,
       grit,
     };
-    return bar => {
+    return done => {
       const glide = (a, b, t) => a + (b - a) * (1 - Math.cos(Math.PI * t)) / 2;
-      const arc = part => bar < 4
-        ? glide(entry[part], middle[part], (bar + 1) / 4)
-        : glide(middle[part], desk[part], (bar - 3) / 4);
+      const arc = part => done <= 0.5
+        ? glide(entry[part], middle[part], 2 * done)
+        : glide(middle[part], desk[part], 2 * done - 1);
       return {
         chords: arc("chords"), hats: arc("hats"), echo: arc("echo"), width: arc("width"),
-        bass: glide(entry.bass, desk.bass, (bar + 1) / 8),
-        room: glide(entry.room, desk.room, (bar + 1) / 8),
+        bass: glide(entry.bass, desk.bass, done),
+        room: glide(entry.room, desk.room, done),
         shimmer: arc("shimmer"), chorus: arc("chorus"), tapeWear: arc("tapeWear"),
         echoFb: arc("echoFb"), djHp: arc("djHp"), rain: arc("rain"),
-        grit: glide(entry.grit, desk.grit, (bar + 1) / 8),
+        grit: glide(entry.grit, desk.grit, done),
       };
     };
   }
@@ -344,14 +346,18 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   let lastFill;
   let current = song();
   while (true) {
-    const next = song(current);
+    let next = song(current);
     const sections = progression(current.mode, current.phrases, current.key, next.key);
-    for (const [phrase, degrees] of sections.entries()) {
+    // The parts the blend starts from, and its first bar.
+    let playing = { groove: current.groove, keys: current.home, kit: current.kit };
+    let entrance = 0;
+    for (let phrase = 0; phrase < sections.length; phrase++) {
+      const degrees = sections[phrase];
       const bridge = phrase === current.phrases;
       const breakdown = phrase === 3;
       const returning = phrase === current.phrases - 1;
       const answer = phrase % 2 === 1 && !bridge;
-      const groove = phrase === 2 || phrase === 4 ? current.alternate : current.groove;
+      const groove = phrase === 2 || phrase === 4 ? current.alternate : playing.groove;
       const riff = pick([[2, 7, 10], [0, 6, 11], [3, 8, 14]]);
       const invert = phrase === 2 || phrase === 4;
       const call = melody(current.key, current.mode.scale, degrees, current.call, invert);
@@ -369,8 +375,9 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       const halfTimeBreak = breakdown && (current.form === "Slow Bloom" || current.form === "Late Night");
       const dubActive = current.form === "Dub Cut" && !bridge && (phrase === 1 || phrase === 4);
 
-      for (let bar = 0; bar < 8; bar++) {
-        const mix = bridge ? (bar + 0.5) / 8 : 0;
+      const first = bridge ? entrance : 0;
+      for (let bar = first; bar < 8; bar++) {
+        const mix = bridge ? (bar - first + 0.5) / (8 - first) : 0;
         const active = mix < 0.5 ? current : next;
         const feel = mix < 0.5 ? groove : next.groove;
         const side = bar % 2;
@@ -434,7 +441,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         }
 
         // Backbeat kit selection: half-time beat-3 sway in dreamy breaks, Brush in sparse starts.
-        const kit = (sparse || slowStart) ? "Brush" : phrase === 2 ? "Rim" : active.kit;
+        const kit = (sparse || slowStart) ? "Brush" : phrase === 2 ? "Rim" : mix < 0.5 ? playing.kit : next.kit;
         const backbeats = halfTimeBreak && bar < 4 ? [8] : [4, 12];
         for (const step of backbeats) {
           const hit = add(kit, step, step === 4 ? 0.93 : 1, undefined, undefined, 0, active.pocket);
@@ -504,7 +511,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         });
 
         // Change the playing technique along with the instrument.
-        const backing = bridge || returning ? current.home
+        const backing = bridge || returning ? playing.keys
           : breakdown ? current.breakVoice
           : phrase === 2 ? current.keys
           : answer ? current.contrast : current.home;
@@ -630,11 +637,27 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
             hit(13, 0.56, land, 0.55);
           }
         }
-        yield {
-          events, track: active.id, keys: mix < 0.5 ? backing : next.home,
+        const heard = yield {
+          events, bar, track: active.id, keys: mix < 0.5 ? backing : next.home, kit,
           lead, bridge, notes, form: active.form, mode: active.mode.name, groove: feel.name,
-          automation: automate(bar),
+          automation: automate((bar - first + 1) / (8 - first)), following: nextDegree,
         };
+        if (!heard) continue;
+
+        // Carry on from the last bar anyone heard. Keep the chord it leads
+        // into, and come out of the blend on a four-bar line.
+        previous = heard.notes;
+        desk = heard.automation;
+        playing = { groove: grooves.find(g => g.name === heard.groove), keys: heard.keys, kit: heard.kit };
+        entrance = (heard.bar + 1) % 4 || 4;
+        sections[current.phrases][entrance] = heard.following;
+        // Differ from what is playing now, and skip the form with a slow opening.
+        const { key } = next;
+        do next = { ...song(current), key };
+        while (next.form === "Slow Bloom" || next.groove === playing.groove
+          || next.home === heard.keys || next.lead === heard.lead);
+        phrase = current.phrases - 1;
+        break;
       }
     }
     current = next;

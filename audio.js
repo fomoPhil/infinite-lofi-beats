@@ -946,17 +946,16 @@ function createStudio(ctx, beat, random) {
   // audiolib:web/web-audio#R11, R12
   // Anchor once, then join bar endpoints on the audio clock. Reading .value
   // again here would read the current sound, several bars behind the queue.
+  const automated = [
+    keys.frequency, hats.gain, bassColor.gain, echoSend.gain, drumRoom.gain,
+    spread.gain, center.gain, shimmerSend.gain, synth.wet.gain, rolloff.frequency,
+    ...echoFbNodes.map(n => n.gain), djHp.frequency, rainGain.gain, spGain.gain,
+  ];
   let automationStarted = false;
   function automate(target, start) {
     const end = start + 4 * beat;
     if (!automationStarted) {
-      for (const param of [
-        keys.frequency, hats.gain, bassColor.gain, echoSend.gain, drumRoom.gain,
-        spread.gain, center.gain, shimmerSend.gain, synth.wet.gain, rolloff.frequency,
-        ...echoFbNodes.map(n => n.gain), djHp.frequency, rainGain.gain, spGain.gain,
-      ]) {
-        param.setValueAtTime(param.value, start);
-      }
+      for (const param of automated) param.setValueAtTime(param.value, start);
       automationStarted = true;
     }
     // audiolib:web/web-audio-dsp#R3, R8
@@ -997,6 +996,7 @@ function createStudio(ctx, beat, random) {
     }
   }
 
+  let sources;
   function play(source, output, time, peak, attack, length, sustain, release) {
     const amp = new GainNode(ctx);
     source.connect(amp).connect(output);
@@ -1004,6 +1004,7 @@ function createStudio(ctx, beat, random) {
     if (source.buffer === noise) source.start(time, random() * 0.4);
     else source.start(time);
     source.stop(end);
+    sources.push(source);
     return source;
   }
 
@@ -1447,6 +1448,8 @@ function createStudio(ctx, beat, random) {
       hatCeiling.connect(ring).connect(out);
       envelope(ring.gain, time, 0.086 * hit, 0.0017, length);
       strike.onended = () => hatCeiling.disconnect(ring);
+      // The plates never stop, so taking back a hit means unplugging its ring.
+      sources.push({ stop() { strike.onended = null; hatCeiling.disconnect(ring); } });
     } else if (voice === "Conga") {
       mode(189, 0.112, 0.29, 1.23);
       mode(314, 0.056, 0.17, 1.13);
@@ -1500,8 +1503,12 @@ function createStudio(ctx, beat, random) {
     }
   }
 
+  let written = [];
   function schedule(bar, start) {
     let downbeat;
+    sources = [];
+    written = written.filter(item => item.start > ctx.currentTime);
+    written.push({ start, sources });
     if (bar.automation) automate(bar.automation, start);
     for (const event of bar.events) {
       const time = start + event.time * beat;
@@ -1513,7 +1520,19 @@ function createStudio(ctx, beat, random) {
     }
     return downbeat;
   }
-  return { schedule, volume };
+
+  // Take back every bar from this bar line on. Ramps that end on the line stay,
+  // so each setting carries on from where the last kept bar leaves it.
+  // audiolib:web/web-audio#R5, R12
+  function rewind(time) {
+    for (const item of written) {
+      if (item.start >= time) for (const source of item.sources) source.stop(0);
+    }
+    written = written.filter(item => item.start < time);
+    for (const param of automated) param.cancelScheduledValues(time + beat);
+    for (const { gain } of [lowEnd, duck, roomDuck]) gain.cancelScheduledValues(time);
+  }
+  return { schedule, rewind, volume };
 }
 
 // Use the audio clock, including in background
@@ -1527,17 +1546,20 @@ function startMix(ctx, level, music = compose()) {
   const queue = [];
   let next = start;
   let stopped = false;
+  let blend;
   studio.volume.gain.setValueAtTime(level, ctx.currentTime);
 
-  function fill() {
+  function fill(heard) {
     if (stopped) return;
     const now = ctx.currentTime;
     while (queue.length > 1 && queue[1].time <= now) queue.shift();
     if (next < now) next = now + 0.04;
     while (next < now + 12 * beat) {
-      const bar = music.next().value;
-      queue.push({ time: next, track: bar.track, keys: bar.keys, lead: bar.lead });
-      studio.schedule(bar, next).onended = fill;
+      const bar = music.next(heard).value;
+      heard = null;
+      queue.push({ ...bar, time: next });
+      if (bar.bridge && !(next < blend?.end)) blend = { start: next, end: next + (8 - bar.bar) * 4 * beat };
+      studio.schedule(bar, next).onended = () => fill();
       next += 4 * beat;
     }
   }
@@ -1547,6 +1569,24 @@ function startMix(ctx, level, music = compose()) {
     meter,
     current() {
       return queue.findLast(item => item.time <= ctx.currentTime) ?? queue[0];
+    },
+    // Swap the bars nobody has heard yet for a blend into another song. It
+    // starts at the next bar line that leaves time to write a bar.
+    mixItUp() {
+      const now = ctx.currentTime;
+      const cut = queue.findIndex(item => item.time > now + 0.2);
+      if (cut < 1 || queue[cut - 1].bridge) return;
+      next = queue[cut].time;
+      queue.length = cut;
+      studio.rewind(next);
+      blend = null;
+      fill(queue[cut - 1]);
+      blend.start = now;
+    },
+    // How far a blend has come, from 0 to 1, or null when there is none.
+    blending() {
+      const now = ctx.currentTime;
+      return now >= blend?.start && now < blend.end ? (now - blend.start) / (blend.end - blend.start) : null;
     },
     setVolume(value) {
       smooth(studio.volume.gain, value, ctx.currentTime);
