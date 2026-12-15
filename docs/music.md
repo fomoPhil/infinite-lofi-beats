@@ -16,6 +16,19 @@ The mix moves with the phrase. A filter can soften the backing chords while the 
 
 The kick bypasses those effects. Each hit briefly lowers the bass and backing levels. The bass recovers in about 146 milliseconds and the backing in 210 milliseconds.
 
+## Space and density
+
+Every four bars, listen for which players leave as well as which ones enter. The opening guitar plays two notes together and then a single reply. The next phrase adds a softly doubled take and wider voicings. Sustained string pairs appear during the opening lift and the final return. The break leaves two plucks per bar over the rhythm section.
+
+The stereo mix keeps kick and bass centered. It changes the balance between the middle and sides of the other instruments over several bars. That lets a part move closer or spread out while retaining its center on a mono speaker.
+
+## Synths, drums, and effects
+
+- **Pulse synth** combines a saw and a square wave. A harder strike opens the low-pass filter farther. Two short delays drift a quarter cycle apart, giving the sound width around a dry center. The design draws on [Roland’s JUNO-60 controls](https://support.roland.com/hc/en-us/articles/201955179-JUNO-60-Technical-Specifications). A separate FM lead loses its bright edge as the note rings.
+- **Drums** pair a descending kick with shell tones, and a snare body with several short bursts of wire noise. The hi-hats mix a noise attack with six square waves through a shared resonant filter. A closed strike damps the open hat in eight milliseconds. See the [classic hi-hat circuit description](https://www.tiptopaudio.com/manuals/Tiptop_Audio_HATS808_ns.pdf#page=2).
+- **Tape color** uses slow pitch drift and faster flutter for movement. A separate oversampled soft clipper rounds off the louder chord peaks. This is a simplified treatment inspired by the distinction between [record level and tape transport](https://help.uaudio.com/hc/en-us/articles/32491139365140-Ampex-ATR-102-Mastering-Tape-Recorder-Manual).
+- **Electric piano** starts with a synthesized tine struck three semitones high. Playing it back more slowly restores the intended pitch and stretches the attack and decay. [Arbour describes a related approach to pitching down his own recordings](https://www.ableton.com/en/blog/studies-sound-arbour-lo-fi-beats-and-musical-exploration/).
+
 ## Chords and keys
 
 In [Noam Fields-Meyer’s study of 150 lo-fi tracks](https://escholarship.org/content/qt9w27s169/qt9w27s169.pdf#page=166), 72 tracks alternated between two main chords or embellished that pattern. Common pairs included IV and I, vi and ii, and vi and IV.
