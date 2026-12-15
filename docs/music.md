@@ -4,11 +4,23 @@
 
 [Questlove demonstrates](https://www.redbullmusicacademy.com/lectures/questlove-new-york-2013/) how the kick can move against a steady snare and hi-hat. [Adam Scott Neal’s analysis of Glimlip and Yasper](https://doi.org/10.1017/S1355771822000188) shows how a repeated guitar idea changes character when parts drop out or take new roles.
 
-The kick starts with a two-bar pattern. Fills can shift or drop the last hit. The backbeat lands roughly 11 to 26 milliseconds late, with a little variation on each hit. The bass follows some kicks and answers others, with roots around 37 to 69 Hz. It briefly dips under the kick so the attack stays clear. A different groove, short percussion fills, and changes in playing technique distinguish sections.
+The kick starts with a two-bar pattern. Fills can shift or drop the last hit. The backbeat sits slightly late. Across eight bars the players lean into the offbeats, vary the strength of their attacks, then ease back. The bass follows some kicks and answers others, with roots around 37 to 69 Hz.
+
+## What to listen for
+
+The opening line returns four bars later on a second instrument. Listen for the spacing of its first two notes. The answer keeps that spacing, shifts the entrance by a sixteenth note, and takes a different route to the last note. Later sections turn the opening shape upside down.
+
+In some fourth or eighth bars, the lead rests and another instrument plays a short fill. A guitar might pick three notes of the current chord, or a rim tap might answer the snare. The hats and ghost notes leave room for the fill. The eight-bar blend between songs stays clear of these extra parts.
+
+The mix moves with the phrase. A filter can soften the backing chords while the lead stays clear. The hats have their own high shelf, and a separate shelf changes the upper harmonics of the bass. Drum reverb and lead echoes move independently. Sometimes just the last note of a line gets a longer trail. A short brush of filtered noise swells behind the first note, then fades away.
+
+The kick bypasses those effects. Each hit briefly lowers the bass and backing levels. The bass recovers in about 146 milliseconds and the backing in 210 milliseconds.
 
 ## Chords and keys
 
-In [Noam Fields-Meyer’s study of 150 lo-fi tracks](https://escholarship.org/content/qt9w27s169/qt9w27s169.pdf#page=166), 72 tracks alternated between two main chords or embellished that pattern. Common pairs included IV and I, vi and ii, and vi and IV. The player alternates short progressions with longer turnarounds. It uses sevenths, ninths, and dominant thirteenths, keeping shared notes close together.
+In [Noam Fields-Meyer’s study of 150 lo-fi tracks](https://escholarship.org/content/qt9w27s169/qt9w27s169.pdf#page=166), 72 tracks alternated between two main chords or embellished that pattern. Common pairs included IV and I, vi and ii, and vi and IV.
+
+The player introduces a second chord pair and a four-chord turnaround over the first 16 bars. The harmony slows to two-bar holds during the break. The original pair returns before a shared chord leads into the next key. The voicings use sevenths, ninths, elevenths, and dominant thirteenths, keeping shared notes close together.
 
 Both major and minor keys work. Neal analyzes a track in G major. [Native Instruments](https://www.native-instruments.com/blogs/blog/lo-fi-hip-hop-beats) demonstrates A minor. These examples don't establish a most popular key. The player can start in C, E♭, F, G, A♭, or B♭ major or emphasize the relative minor. For example, in F major, Dm9 to B♭maj9 can keep F, A, and C in place while E moves to D. The bass changes from D to B♭.
 
