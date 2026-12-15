@@ -58,3 +58,7 @@ The suite checks 10,000 bars of composition, 6,000 more with random **Mix it up*
 - [music.js](music.js) composes bars, phrases, and transitions. [audio.js](audio.js) synthesizes voices and schedules them against the audio clock.
 - [player.js](player.js) connects the controls, timer, and level meter to the mix. [style.css](style.css) lays out the player.
 - [dusk.js](assets/dusk.js) draws the skyline, water, and cat on a canvas. The [infinity mark](assets/icon.svg) and [arrangement diagram](docs/arrangement.svg) are SVG drawings made for this project. The player image above is a capture of the app itself.
+
+## License
+
+Free to use, change, and share under the [MIT License](LICENSE).
