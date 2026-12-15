@@ -79,6 +79,36 @@ function checkPhrasing() {
   check(drums.size >= 4 && bass.size >= 4, "Rhythm section repeats every two bars");
 }
 
+// A second instrument answers in a gap at the end of a four-bar line.
+function checkFills() {
+  const stream = compose(seeded());
+  const voices = new Set();
+  const shapes = new Set();
+  let count = 0;
+  let last = -8;
+  for (let i = 0; i < 1024; i++) {
+    const bar = stream.next().value;
+    const notes = bar.events.filter(e => e.fill);
+    if (!notes.length) continue;
+    count++;
+    check(i % 4 === 3 && i - last >= 4 && !bar.bridge, "Fill crowds a phrase or transition");
+    check(!bar.events.some(e => e.voice === bar.lead), "Fill overlaps lead");
+    check(notes.length >= 2 && notes.length <= 3, "Unexpected fill density");
+    check(notes.every(e => e.voice === notes[0].voice && e.velocity <= 0.6), "Fill too prominent");
+    for (const e of notes) {
+      check(e.time >= 2 && e.time + (e.length ?? 0) < 4, "Fill spills into downbeat");
+      if (e.note !== undefined) check(bar.notes.includes(e.note), "Fill outside the chord");
+      check(!bar.events.some(other => other !== e && other.voice === e.voice &&
+        Math.abs(other.time - e.time) < 0.1), "Fill doubles a hit");
+    }
+    voices.add(notes[0].voice);
+    shapes.add(notes.map(e => Math.round(e.time * 4)).join());
+    last = i;
+  }
+  check(count >= 65 && count <= 125, "Fills should be occasional");
+  check(voices.size >= 4 && shapes.size >= 4, "Fills lack instrumental or rhythmic variety");
+}
+
 async function checkBass() {
   const ctx = new OfflineAudioContext(2, 24000, 48000);
   const studio = createStudio(ctx, 60 / 74, seeded());
@@ -262,6 +292,7 @@ function checkStrings(rate) {
 
 async function run() {
   checkPhrasing();
+  checkFills();
   await checkBass();
   checkMix();
   await checkTouch();

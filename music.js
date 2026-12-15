@@ -88,14 +88,16 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
     });
   }
 
+  let lastFill;
   let current = song();
   while (true) {
     const next = song(current);
+    const themeFor = index => index === 2 || index === 4 ? current.turn : current.theme;
     for (let phrase = 0; phrase <= current.phrases; phrase++) {
       const bridge = phrase === current.phrases;
       const breakdown = phrase === 3;
       const returning = phrase === current.phrases - 1;
-      const theme = phrase === 2 || phrase === 4 ? current.turn : current.theme;
+      const theme = themeFor(phrase);
       const degrees = [...theme, ...(phrase === 1 || returning ? current.turn : theme)];
       if (bridge) degrees[7] = (next.key - current.key + 12) % 12 === 7 ? 5 : 1;
       const answer = phrase % 2 === 1 && !bridge;
@@ -103,7 +105,9 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       const riff = pick([[2, 7, 10], [0, 6, 11], [3, 8, 14]]);
       const call = melody(current.key, degrees, current.call, false);
       const reply = melody(current.key, degrees.slice(4), current.response, true);
-      const fill = pick([[1, 7], [2, 6], [3, 7]]);
+      const pickups = pick([[1, 7], [2, 6], [3, 7]]);
+      // Leave the blend and the first half of the breakdown to breathe.
+      const fillBar = bridge ? -1 : breakdown ? 7 : phrase === 0 ? 3 : pick([3, 7, 7, -1]);
       for (let bar = 0; bar < 8; bar++) {
         const mix = bridge ? (bar + 0.5) / 8 : 0;
         const active = mix < 0.5 ? current : next;
@@ -112,17 +116,21 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         const degree = degrees[bar];
         const notes = harmony(current.key, degree, bar % 4 !== 3);
         const bass = bassRoot(current.key, degree);
-        const following = bassRoot(current.key, degrees[(bar + 1) % 8]);
+        const nextDegree = degrees[bar + 1] ?? themeFor(phrase + 1)[0];
+        const following = bassRoot(current.key, nextDegree);
         const events = [];
         const turnaround = bar % 4 === 3;
-        const pickupBar = fill.includes(bar);
+        const pickupBar = pickups.includes(bar);
+        const hasFill = bar === fillBar;
         const push = 0.006 * Math.sin(bar * Math.PI / 2);
         function add(voice, step, velocity, note, length, pan = 0, lag = 0, level = 1) {
           const swing = step % 4 === 2 ? feel.swing : (step % 2 ? feel.swing * 0.48 : 0);
           const grid = step / 4;
           const pocket = voice === "Kick" ? push : voice === "Hat" ? -0.007 : lag;
           const time = Math.max(0, grid + swing + pocket + (random() - 0.5) * 0.009);
-          events.push({ voice, time, level, velocity: velocity * (0.94 + random() * 0.06), note, length, pan });
+          const event = { voice, time, level, velocity: velocity * (0.94 + random() * 0.06), note, length, pan };
+          events.push(event);
+          return event;
         }
 
         // The kick keeps its two-bar hook. Ghost strokes and open hats mark
@@ -139,18 +147,18 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         for (const step of kicks) add("Kick", step, step === 0 ? 1 : step > 12 ? 0.63 : 0.85);
         const kit = sparse ? "Brush" : phrase === 2 ? "Rim" : active.kit;
         for (const step of [4, 12]) add(kit, step, step === 4 ? 0.93 : 1, undefined, undefined, 0, active.pocket);
-        if (!sparse && side) add("Snare", bar === 7 ? 15 : 11, 0.28);
+        if (!sparse && side && !hasFill) add("Snare", bar === 7 ? 15 : 11, 0.28);
         if (!sparse && pickupBar) add("Snare", 3, 0.21);
         const hats = mix >= 0.25 ? next.groove.hats : feel.hats;
         for (const step of hats) {
-          if ((sparse && step % 4) || (bar === 7 && step > 12)) continue;
+          if ((sparse && step % 4) || ((bar === 7 || hasFill) && step > 12)) continue;
           if (step % 4 && pickupBar && random() < 0.22) continue;
           const voice = step === 14 && bar % 4 === 3 ? "Open hat" : answer ? "Shaker" : "Hat";
           add(voice, step, step % 4 === 0 ? 0.84 : step % 2 ? 0.36 : 0.57);
         }
         if (!sparse && bar >= 4) {
           add("Conga", side ? 3 : 7, 0.52);
-          if (side) add("Conga", 14, 0.35);
+          if (side && !hasFill) add("Conga", 14, 0.35);
         }
 
         // Short syncopated notes leave holes for the kick. Walk into the
@@ -219,6 +227,38 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         } else if (!sparse && phraseBar === 2 && (response || returning)) {
           add(lead, 6, 0.47, notes[3], 0.55, -0.14);
           add(lead, 9, 0.41, notes[2], 0.94, -0.14);
+        }
+        if (hasFill) {
+          // Answer on the opposite side from the lead. Use the current
+          // voicing and lean into a note shared with the following chord.
+          const choices = ["Nylon guitar", "Vibraphone", "Hollow pluck", "Soft synth", "Rim"];
+          if (phrase > 0) choices.push("Electric piano");
+          const voice = change(choices.filter(v => v !== kit && v !== lead && v !== backing), lastFill);
+          lastFill = voice;
+          const intervals = nextDegree === 4 ? [0, 2, 6, 8, 12] : [0, 2, 4, 6, 8];
+          const shared = notes.slice(1).filter(n => intervals.some(offset =>
+            (current.key + scale[(nextDegree + offset) % 7]) % 12 === n % 12));
+          const land = pick(shared.length ? shared : notes.slice(1));
+          const neighbor = notes[notes.indexOf(land) + (land === notes[3] ? -1 : 1)];
+          const pan = response ? -0.32 : 0.32;
+          function hit(step, velocity, note, length) {
+            add(voice, step, velocity, note, length, pan, 0.012).fill = true;
+          }
+          if (voice === "Rim") {
+            hit(10, 0.31);
+            hit(13, 0.45);
+            hit(15, 0.24);
+          } else if (voice === "Nylon guitar") {
+            hit(8, 0.46, notes[0], 0.43);
+            hit(10, 0.38, neighbor, 0.45);
+            hit(13, 0.56, land, 0.54);
+          } else if (voice === "Vibraphone") {
+            hit(9, 0.54, neighbor, 0.74);
+            hit(14, 0.45, land, 0.34);
+          } else {
+            hit(11, 0.44, neighbor, 0.28);
+            hit(13, 0.56, land, 0.55);
+          }
         }
         yield { events, track: active.id, keys: mix < 0.5 ? backing : next.home, lead, bridge, notes };
       }
