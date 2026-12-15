@@ -16,7 +16,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   const scale = [0, 2, 4, 5, 7, 9, 11];
   const vamps = [[5, 3], [5, 1], [3, 0], [1, 4]];
   const turns = [[1, 4, 2, 5], [5, 3, 1, 4], [3, 2, 1, 0], [5, 2, 3, 1]];
-  const rhythm = ["Muted guitar", "Nylon guitar", "Tape strings", "Drawbar organ"];
+  const rhythm = ["Muted guitar", "Nylon guitar", "Pulse synth"];
   const colors = ["Muted brass", "Bamboo flute", "Vibraphone", "Hollow pluck", "Soft synth"];
   // Each song has a two-bar call and an answering contour. The rhythm
   // belongs to the phrase so that a chord change needn't restart the tune.
@@ -60,7 +60,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
 
   function song(last) {
     const home = last ? change(rhythm, last.home) : "Muted guitar";
-    const contrast = home === "Tape strings" ? pick(["Nylon guitar", "Muted guitar"]) : "Tape strings";
+    const contrast = last ? change(rhythm, home) : "Pulse synth";
     const lead = last ? change(colors, last.lead) : pick(["Muted brass", "Bamboo flute"]);
     const groove = last ? change(grooves, last.groove) : pick([grooves[0], grooves[2]]);
     const call = motif();
@@ -126,18 +126,20 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
 
   // Treat each eight bars as a mixer pass. One part recedes by bar four
   // and comes back by bar eight. Bass color and room depth take all eight.
-  let desk = { chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32 };
+  let desk = { chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32, width: 1 };
   let focus;
-  function mixPhrase(breakdown, returning, bridge) {
+  function mixPhrase(breakdown, returning, bridge, opensOut) {
     focus = breakdown ? "break" : returning ? "hats" : bridge ? "chords"
       : change(["chords", "hats", "echo"], focus);
     const entry = desk;
     const middle = {
+      width: breakdown ? 0.22 : returning ? 1.19 : opensOut ? 0.45 : 1.1,
       chords: breakdown ? -36 : focus === "chords" ? -26 - random() * 5 : -5 - random() * 7,
       hats: breakdown ? -7 : focus === "hats" ? -5 - random() * 2 : -1.5,
       echo: focus === "echo" ? 1.9 : 0.6 + random() * 0.6,
     };
     desk = {
+      width: bridge ? 0.62 : returning ? 1.24 : opensOut ? 1.16 : 0.54,
       chords: -5 + random() * 8,
       hats: -1 + random() * 2.5,
       bass: entry.bass >= 0 ? -1.5 - random() * 2 : 0.5 + random(),
@@ -150,7 +152,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         ? glide(entry[part], middle[part], (bar + 1) / 4)
         : glide(middle[part], desk[part], (bar - 3) / 4);
       return {
-        chords: arc("chords"), hats: arc("hats"), echo: arc("echo"),
+        chords: arc("chords"), hats: arc("hats"), echo: arc("echo"), width: arc("width"),
         bass: glide(entry.bass, desk.bass, (bar + 1) / 8),
         room: glide(entry.room, desk.room, (bar + 1) / 8),
       };
@@ -175,7 +177,10 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       const pickups = pick([[1, 7], [2, 6], [3, 7]]);
       // Leave the blend and the first half of the breakdown to breathe.
       const fillBar = bridge ? -1 : breakdown ? 7 : phrase === 0 ? 3 : pick([3, 7, 7, -1]);
-      const automate = mixPhrase(breakdown, returning, bridge);
+      // Sometimes the reply opens out. Other times the ensemble steps
+      // away to expose the bass and the answering instrument.
+      const opensOut = phrase === 0 || breakdown || (phrase > 1 && !answer);
+      const automate = mixPhrase(breakdown, returning, bridge, opensOut);
       // Let one side of the dialogue trail into the gap. Leave the blend dry.
       const echoBar = bridge ? -1 : breakdown ? 5 : pick([1, 5]);
       const loosen = breakdown ? 0.013 : returning ? -0.011 : pick([-0.012, -0.008, 0.008, 0.012]);
@@ -211,6 +216,8 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         // The kick keeps its two-bar hook. Ghost strokes and open hats mark
         // the ends of phrases, while the backbeat sits about 20 ms late.
         const sparse = breakdown && bar < 4;
+        const thin = !bridge && !returning && (bar < 4) === opensOut;
+        const full = !bridge && !thin && (returning || bar % 4 < 3);
         const kicks = sparse ? [0, 10] : feel.kicks[side].slice();
         // Let the line breathe before a new section. Across a fill, move
         // only the last kick so the listener can still follow the pocket.
@@ -253,33 +260,41 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
 
         // Change the playing technique along with the instrument. The
         // shortest chops leave entire beats to the rhythm section.
-        const backing = bridge || returning ? current.home : breakdown ? current.contrast
+        const backing = bridge || returning ? current.home : breakdown ? "Nylon guitar"
           : phrase === 2 ? current.keys : answer ? current.contrast : current.home;
         function accompany(voice, level) {
           function chord(step, indexes, length, gain, spread) {
-            indexes.forEach((i, j) => add(voice, step, gain, notes[i], length,
-              (i - 1.5) * 0.23, 0.022 + j * spread, level));
+            indexes.forEach((i, j) => {
+              const event = add(voice, step, gain, notes[i], length,
+                (i - 1.5) * (thin ? 0.12 : 0.31), 0.022 + j * spread, level);
+              if (voice.endsWith("guitar")) event.double = full && level > 0.6;
+            });
           }
           if (voice === "Tape strings") {
-            chord(0, [0, 1, 2, 3], 3.88, 0.91, 0.03);
+            chord(0, side ? [1, 3] : [0, 2], 3.76, 0.84, 0.034);
+          } else if (voice === "Pulse synth") {
+            chord(side ? 3 : 1, thin ? [1, 3] : [0, 1, 3], side ? 0.62 : 1.13, 0.92, 0.009);
+            if (!thin && !hasFill) chord(side ? 9 : 11, [2, 1], 0.51, 0.69, 0.015);
           } else if (voice === "Muted guitar") {
-            chord(riff[0], [0, 2, 3], 0.53, 0.97, 0.012);
-            chord(riff[1], [1, 2], 0.31, 0.68, 0.016);
-            if (!hasFill && (!side || bar >= 4)) chord(riff[2], [3, 2, 1], 0.47, 0.83, 0.009);
+            chord(riff[0], thin ? [0, 2] : [0, 2, 3], 0.53, 0.97, 0.012);
+            chord(riff[1], thin ? [1] : [1, 2], 0.31, 0.68, 0.016);
+            if (!thin && !hasFill && (!side || bar >= 4)) chord(riff[2], [3, 2, 1], 0.47, 0.83, 0.009);
           } else if (voice === "Nylon guitar") {
             for (const [i, step] of [0, 3, 6, side ? 9 : 10].entries()) {
-              chord(step, [side ? [0, 2, 1, 3][i] : i], 1.64, i ? 0.8 : 1, 0);
+              if (thin && (i === 1 || (sparse && i === 3))) continue;
+              chord(step, [side ? [0, 2, 1, 3][i] : i], thin ? 1.1 : 1.64, i ? 0.8 : 1, 0);
             }
           } else {
-            chord(side ? 2 : 0, [0, 1, 2, 3], side ? 2.66 : 1.48, 0.83, 0.017);
-            if (!side) chord(9, [1, 2, 3], 0.81, 0.65, 0.021);
+            chord(side ? 2 : 0, thin ? [1, 3] : [0, 1, 2, 3], side ? 2.66 : 1.48, 0.83, 0.017);
+            if (!thin && !side && !hasFill) chord(9, [1, 2, 3], 0.81, 0.65, 0.021);
           }
         }
         accompany(backing, Math.cos(mix * Math.PI / 2));
         if (bridge) accompany(next.home, Math.sin(mix * Math.PI / 2));
-        if (!bridge && !sparse && (bar >= 4 || returning)) {
-          const layer = backing === "Tape strings" ? "Muted guitar" : "Tape strings";
-          accompany(layer, returning ? 0.54 : 0.42);
+        if (full && !hasFill) {
+          // Reserve long bows for the opening lift and final return.
+          if (returning || phrase === 0) accompany("Tape strings", returning ? 0.64 : 0.48);
+          else if (!side) accompany(backing === "Muted guitar" ? "Nylon guitar" : "Muted guitar", 0.44);
         }
 
         const response = bar >= 4;

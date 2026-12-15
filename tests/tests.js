@@ -45,6 +45,7 @@ function checkMix() {
     check(kicks.every((e, j) => j === 0 || e.time - kicks[j - 1].time > 0.15), "Colliding kick hits");
     check(events.filter(e => e.note < 48 && e.time < 0.1).length === 1, "Missing or doubled bass");
     check(new Set(bar.notes.map(n => n % 12)).size === 4, "Invalid chord voicing");
+    check(!events.some(e => e.voice === "Drawbar organ"), "Retired organ returned");
     const backing = events.filter(e => e.voice === keys);
     check(backing.length > 0 && backing.every(e => bar.notes.includes(e.note)), "Missing backing part");
     if (bars <= 8) check(!events.some(e => e.voice.includes("piano")), "Piano in opening groove");
@@ -154,6 +155,95 @@ function checkDevelopment() {
   check(early.velocity > late.velocity && early.velocity - late.velocity < 0.1, "Hat touch variation");
 }
 
+function checkDensity() {
+  const stream = compose(seeded());
+  const bars = Array.from({ length: 64 }, () => stream.next().value);
+  function voices(start) {
+    return bars.slice(start, start + 4).flatMap(bar => bar.events.filter(e => e.note !== undefined && !["Upright", "Sub", "Finger bass"].includes(e.voice)));
+  }
+  const opening = voices(0), lift = voices(4), quiet = voices(24);
+  check(!opening.some(e => e.double) && lift.some(e => e.double), "Guitar doubling never changes");
+  check(lift.length > opening.length && quiet.length < opening.length, "Missing contrast between sections");
+  check(quiet.every(e => e.voice === "Nylon guitar" && !e.double), "Break is too busy");
+  check(bars[3].automation.width < 0.5 && bars[7].automation.width > 1 && bars[27].automation.width < 0.3,
+    "Width does not follow the arrangement");
+  check(bars.filter(b => b.events.some(e => e.voice === "Tape strings")).length <= 12, "Strings mask the groove");
+}
+
+async function checkDrumsAndDrive() {
+  const rate = 48000;
+  const ctx = new OfflineAudioContext(1, rate, rate);
+  const color = tapeColor(ctx);
+  check(color.oversample === "4x", "Tape stage needs oversampling");
+  const sine = new OscillatorNode(ctx, { frequency: 1000 });
+  const gain = new GainNode(ctx, { gain: 0.02 });
+  gain.gain.setValueAtTime(0.6, 0.25);
+  sine.connect(gain).connect(color).connect(ctx.destination);
+  sine.start();
+  sine.stop(0.7);
+  const data = (await ctx.startRendering()).getChannelData(0);
+  const peak = (start, end) => data.subarray(start * rate, end * rate).reduce((p, x) => Math.max(p, Math.abs(x)), 0);
+  check(Math.abs(peak(0.1, 0.2) - 0.02) < 0.001 && peak(0.4, 0.6) < 0.3, "Tape drive response");
+  check(peak(0.8, 1) < 0.00001, "Tape stage left a DC offset");
+
+  async function hat(closed) {
+    const ctx = new OfflineAudioContext(1, rate, rate);
+    const studio = createStudio(ctx, 1, seeded());
+    const events = [{ voice: "Open hat", time: 0, velocity: 1 }];
+    if (closed) events.push({ voice: "Hat", time: 0.1, velocity: 0.25 });
+    studio.schedule({ events }, 0);
+    const audio = (await ctx.startRendering()).getChannelData(0);
+    return audio.subarray(0.18 * rate, 0.29 * rate).reduce((sum, x) => sum + x * x, 0);
+  }
+  const ringing = await hat(false);
+  check(ringing > 0 && await hat(true) < ringing * 0.5, "Closed hat did not damp the open hat");
+}
+
+async function checkStereo() {
+  const rate = 44100;
+  async function render(width) {
+    const ctx = new OfflineAudioContext(2, rate * 3, rate);
+    const studio = createStudio(ctx, 0.25, seeded());
+    studio.schedule({ events: [], automation: { chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32, width } }, 0);
+    studio.schedule({ events: [53, 57, 60, 64].map((note, i) => ({
+      voice: "Pulse synth", note, time: 0.04 * i, velocity: 0.9, length: 3.4, pan: (i - 1.5) * 0.3,
+    })) }, 1);
+    const audio = await ctx.startRendering();
+    const l = audio.getChannelData(0), r = audio.getChannelData(1);
+    let mid = 0, side = 0, peak = 0;
+    for (let i = rate; i < 2 * rate; i++) {
+      mid += (l[i] + r[i]) ** 2;
+      side += (l[i] - r[i]) ** 2;
+      peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+    }
+    return { mid, side, peak };
+  }
+  const narrow = await render(0.22), wide = await render(1.24);
+  check(wide.side > narrow.side * 3 && wide.peak < 0.4 && wide.mid > 1, "Missing stereo contrast or excess gain");
+  check(Math.abs(10 * Math.log10(wide.mid / narrow.mid)) < 0.5, "Width changes the mono mix");
+
+  // Isolate the chorus on a centered tone. Its two paths must diverge
+  // without losing the fundamental or recirculating old notes.
+  for (const amplitude of [0.25, 1]) {
+    const ctx = new OfflineAudioContext(2, rate * 2.3, rate);
+    const sine = new OscillatorNode(ctx, { frequency: 220 });
+    sine.connect(new GainNode(ctx, { gain: amplitude })).connect(chorus(ctx, ctx.destination));
+    sine.start(); sine.stop(2);
+    const buffer = await ctx.startRendering();
+    const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
+    let ll = 0, rr = 0, lr = 0, peak = 0;
+    for (let i = 0; i < 2 * rate; i++) {
+      ll += l[i] ** 2;
+      rr += r[i] ** 2;
+      lr += l[i] * r[i];
+      peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+    }
+    const correlation = lr / Math.sqrt(ll * rr);
+    check(correlation > 0.6 && correlation < 0.995 && peak < 1, "Chorus width or peak");
+    check(l.subarray(2.2 * rate).every(x => Math.abs(x) < 1e-6), "Unexpected chorus tail");
+  }
+}
+
 async function checkTexture() {
   const rate = 44100;
   async function render(air) {
@@ -176,7 +266,7 @@ async function checkTexture() {
 
 function checkAutomation() {
   const stream = compose(seeded());
-  const bounds = { chords: [-36, 3], hats: [-7, 1.5], bass: [-3.5, 1.5], echo: [0.6, 1.9], room: [0.17, 0.681] };
+  const bounds = { width: [0.21, 1.25], chords: [-36, 3], hats: [-7, 1.5], bass: [-3.5, 1.5], echo: [0.6, 1.9], room: [0.17, 0.681] };
   let previous;
   const passes = new Set();
   for (let i = 0; i < 128; i++) {
@@ -409,6 +499,9 @@ function checkStrings(rate) {
 }
 
 async function run() {
+  checkDensity();
+  await checkStereo();
+  await checkDrumsAndDrive();
   checkPhrasing();
   checkFills();
   checkDevelopment();
