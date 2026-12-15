@@ -655,7 +655,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         const { key } = next;
         do next = { ...song(current), key };
         while (next.form === "Slow Bloom" || next.groove === playing.groove
-          || next.home === heard.keys || next.lead === heard.lead);
+          || next.home === heard.keys || next.lead === heard.lead || next.kit === heard.kit);
         phrase = current.phrases - 1;
         break;
       }

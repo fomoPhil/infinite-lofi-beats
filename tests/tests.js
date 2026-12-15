@@ -713,7 +713,7 @@ function checkRequests() {
         lengths.add(blended);
         check(blended >= 4 && blended < 8 && (asked.bar + 1 + blended) % 4 === 0, "Blend misses the four-bar line");
         check(bar.track === asked.track + 1, "Request skipped a song");
-        check(bar.groove !== asked.groove && bar.keys !== asked.keys && bass(bar).voice !== bass(asked).voice,
+        check(["groove", "kit", "keys"].every(part => bar[part] !== asked[part]) && bass(bar).voice !== bass(asked).voice,
           "Request kept the same beat or instruments");
         check(bar.events.filter(e => ["Hat", "Shaker"].includes(e.voice)).length > 4, "Beat drops out after a request");
         requests++;
@@ -785,15 +785,16 @@ async function checkMixItUp(skipped) {
   const visits = [];
   for (let i = 0; i < 27; i++) {
     ctx.suspend((i + 0.5) * length / 2 + 0.06).then(() => {
-      if (i === 9 || i === 12) mix.mixItUp();
+      // The second press comes before the change is heard, the third during it.
+      if ([8, 9, 12].includes(i)) mix.mixItUp();
       const { track, bridge } = mix.current();
       visits.push({ done: mix.blending(), track, bridge });
     }).finally(() => ctx.resume());
   }
   const audio = await ctx.startRendering();
   const busy = visits.filter(v => v.done !== null);
-  check(visits[9].done === 0, "Progress should start with the press");
-  check(visits.every((v, i) => i === 9 || (v.done !== null) === v.bridge), "Progress should show only while songs overlap");
+  check(visits[8].done === 0, "Progress should start with the press");
+  check(visits.every((v, i) => i === 8 || i === 9 || (v.done !== null) === v.bridge), "Progress should show only while songs overlap");
   check(busy.every((v, i) => !i || v.done > busy[i - 1].done), "Progress went backward");
   check(busy.length > 7 && busy.length < 17, "Blend should take four to eight bars");
   check(visits[9].track === 0 && visits.at(-1).track === 1, "A second press started another change");

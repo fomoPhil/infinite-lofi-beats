@@ -1575,7 +1575,7 @@ function startMix(ctx, level, music = compose()) {
     mixItUp() {
       const now = ctx.currentTime;
       const cut = queue.findIndex(item => item.time > now + 0.2);
-      if (cut < 1 || queue[cut - 1].bridge) return;
+      if (this.blending() !== null || cut < 1 || queue[cut - 1].bridge) return;
       next = queue[cut].time;
       queue.length = cut;
       studio.rewind(next);
