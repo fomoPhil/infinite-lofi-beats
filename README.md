@@ -1,0 +1,55 @@
+# Infinite Lo-Fi Beats
+
+A browser player that writes and performs a continuous lo-fi mix at **74 BPM**. It synthesizes every instrument, drum hit, and room echo on your device. There are no recorded tracks, sample packs, or audio streams.
+
+![The player at sunset. A pixel-art cat looks over the city and bay. The Play button, instrument names, speaker, and volume slider sit along the bottom.](docs/player.png)
+
+## Play a mix
+
+Open the hosted site in a browser with Web Audio, or open `index.html` from a local copy of this folder. No installation, account, or build step is required.
+
+1. Press **Play**. A fresh page starts at **35%** volume.
+2. Drag the slider, or focus it and use the arrow keys. The speaker button mutes and restores your last nonzero level. The mix keeps moving while muted.
+3. Press **Stop** to end the session and reset the timer. Pressing Play again starts a new mix.
+
+The timer counts the whole session. The song title changes during each transition. The two instrument names describe the current section. They can change while the same song is playing.
+
+**For video work**, start your recording app before pressing Play and capture the browser's audio. Keep the tab open and the computer awake. The player has no recording, export, or replay feature. A title is a label, so you can't use it to recover a take. Generated patterns may recur, and the app can't guarantee a platform won't flag a similarity.
+
+## How the mix evolves
+
+The first song opens with muted guitar, sub bass, and either flute or brass. Around 13 seconds in, strings and percussion join. Around 26 seconds in, the backing part changes. The groove continues through quieter sections.
+
+![Each block is one bar. The shortest arrangement has an 8-bar opening, 16 bars of groove, an 8-bar break, a 16-bar return, and an 8-bar blend.](docs/arrangement.svg)
+
+Each square represents one bar. A song lasts 56, 64, or 72 bars, about three to four minutes. Longer songs extend the return. During the final eight bars the two arrangements share chords while the drums, bass, and backing instruments change over.
+
+[Read the music and sound design notes](docs/music.md) for chord choices, rhythm, instrument models, and research sources.
+
+## Run locally
+
+Keep the folder structure intact and open [index.html](index.html) from disk. To try the app over HTTP with Python 3, run this from the project folder.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [the local player](http://127.0.0.1:8000/). Press Control-C in the terminal to stop the server. A local copy works offline. When using the hosted site, the browser needs a connection to load the files.
+
+## Host on GitHub Pages
+
+The app is a static site. For [branch-based GitHub Pages hosting](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site), select the branch containing this README and `/(root)` as the source. The entry point is `index.html`. The empty `.nojekyll` file skips Jekyll processing.
+
+Scripts, styles, and artwork use relative paths, so the app works under a project path such as `/infinite-lo-fi-beats/`. No custom domain, environment variables, API keys, or backend service are needed.
+
+## Check a change
+
+Open [tests/index.html](tests/index.html) from disk or visit [the local test page](http://127.0.0.1:8000/tests/) with the server running. Wait for **Passed** or a failure message. The tests render audio into memory without using the speakers.
+
+The suite checks 10,000 bars of composition, rhythmic variation, instrument changes, string tuning and decay, bass routing, gain changes, and transitions at 44.1 and 48 kHz.
+
+## Source and artwork
+
+- [music.js](music.js) composes bars, phrases, and transitions. [audio.js](audio.js) synthesizes voices and schedules them against the audio clock.
+- [player.js](player.js) connects the controls, timer, and level meter to the mix. [style.css](style.css) lays out the player.
+- [dusk.js](assets/dusk.js) draws the skyline, water, and cat on a canvas. The [infinity mark](assets/icon.svg) and [arrangement diagram](docs/arrangement.svg) are SVG drawings made for this project. The player image above is a capture of the app itself.

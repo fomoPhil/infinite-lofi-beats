@@ -1,0 +1,520 @@
+"use strict";
+
+// A string loses more energy at high frequencies on each trip to the bridge.
+// Tune the delay after subtracting both the damping and dispersion delays.
+function stringTuning(rate, hz, decay, loss, stiffness) {
+  const w = 2 * Math.PI * hz / rate;
+  // Solve for a one-pole filter with 'loss' dB/s of extra damping at hz.
+  const damping = Math.expm1(Math.LN10 * loss / (10 * hz)) / (2 - 2 * Math.cos(w));
+  const k = 2 / (1 + Math.sqrt(1 + 4 * damping));
+  const lag = Math.atan2((1 - k) * Math.sin(w), 1 - (1 - k) * Math.cos(w)) / w;
+  const dispersion = 2 * Math.atan(stiffness * Math.tan(w / 2)) / w;
+  const delay = rate / hz - lag - dispersion;
+  const size = Math.floor(delay - 0.5);
+  const fraction = Math.tan(w * (delay - size) / 2) / Math.tan(w / 2);
+  return {
+    size, k, feedback: 10 ** (-3 / (decay * hz)),
+    tune: (1 - fraction) / (1 + fraction),
+    bend: (1 - stiffness) / (1 + stiffness),
+  };
+}
+
+// Render into the note's own buffer ahead of the audio clock. The first
+// period drives the loop. Thereafter the buffer itself is the delay line.
+function ringString(samples, excitation, tuning) {
+  const { size, k, feedback, tune, bend } = tuning;
+  samples.set(excitation.subarray(0, size));
+  let low = 0;
+  let bent = 0;
+  let tuned = 0;
+  for (let i = size; i < samples.length; i++) {
+    const previous = low;
+    low += k * (samples[i - size] - low);
+    const last = bent;
+    bent = previous + bend * (low - bent);
+    tuned = last + tune * (bent - tuned);
+    samples[i] = feedback * tuned;
+  }
+}
+
+// Strike position cancels selected harmonics. Felt and soft fingertips
+// progressively suppress the rest as the player backs off.
+function exciteString(rate, hz, velocity, position, piano, random) {
+  const period = rate / hz;
+  const data = new Float32Array(Math.ceil(period));
+  const cutoff = (piano ? 0.51 : 0.65) + 3.8 * velocity ** 2;
+  const phase = Math.PI * position;
+  const limit = 0.47 * rate;
+  // Fade the highest harmonics before the cutoff to avoid abrupt changes.
+  for (let n = 1; n <= 20 && n * hz < limit; n++) {
+    const fade = Math.min(1, (limit - n * hz) / (0.08 * limit));
+    const comb = Math.sin(n * phase) / Math.sin(phase);
+    const amplitude = fade * comb * Math.exp((1 - n) / cutoff) / n ** (piano ? 1.18 : 1.39);
+    const variation = 0.9 + random() * 0.2;
+    for (let i = 0; i < data.length; i++) {
+      data[i] += amplitude * variation * Math.sin(2 * Math.PI * n * i / period);
+    }
+  }
+  return data;
+}
+
+function stringNote(ctx, voice, hz, duration, velocity, random) {
+  const rate = ctx.sampleRate;
+  const piano = voice === "Felt piano";
+  const upright = voice === "Upright";
+  const guitar = voice === "Nylon guitar";
+  const muted = voice === "Muted guitar";
+  const position = (piano ? 0.1 : upright ? 0.24 : muted ? 0.085 : 0.18) + random() * 0.05;
+  const excitation = exciteString(rate, hz, velocity, position, piano, random);
+  const buffer = ctx.createBuffer(1, Math.ceil(duration * rate), rate);
+  const data = buffer.getChannelData(0);
+  const decay = muted ? 1.03 : upright ? 5.9 : guitar ? 6.5 : 8.4;
+  const loss = (muted ? 8.2 : upright ? 3.6 : 2.2) - velocity * 1.45;
+  // The extra allpass on nylon and bass is just a one-sample delay.
+  const stiffness = piano ? Math.max(1, 5 * rate / 48000 * Math.sqrt(220 / hz)) : 1;
+  ringString(data, excitation, stringTuning(rate, hz, piano ? 2.4 : decay, loss, stiffness));
+  if (piano) {
+    // The paired string outlasts the initial hammer strike.
+    const slow = new Float32Array(data.length);
+    const second = hz * 2 ** ((0.8 + random() * 1.4) / 1200);
+    ringString(slow, excitation, stringTuning(rate, second, 13, loss * 0.65, stiffness));
+    for (let i = 0; i < data.length; i++) data[i] = 0.57 * data[i] + 0.43 * slow[i];
+  }
+  return buffer;
+}
+
+// A tine moving in an offset pickup field. Differentiate the field per
+// note so a harder hammer stroke changes the spectrum before notes sum.
+// Model inspired by Pfeifle, DAFx 2017, magnetic pickup section.
+function tineNote(ctx, hz, seconds, touch, variation) {
+  const buffer = ctx.createBuffer(1, Math.ceil(seconds * ctx.sampleRate), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  const step = 2 * Math.PI * hz / ctx.sampleRate;
+  const field = x => 1 / (1 + (x - 0.86) ** 2);
+  let previous = field(0);
+  const ratio = 6.27 + 0.8 * variation;
+  const tine = Math.exp(-0.78 / ctx.sampleRate);
+  const strike = Math.exp(-28 / ctx.sampleRate);
+  let movement = touch * 0.73;
+  let transient = 0.032 * touch ** 2;
+  for (let i = 0; i < data.length; i++) {
+    const angle = i * step;
+    const next = field(movement * Math.sin(angle) + transient * Math.sin(angle * ratio));
+    data[i] = (next - previous) / step;
+    previous = next;
+    movement *= tine;
+    transient *= strike;
+  }
+  return buffer;
+}
+
+// Each hit gets its own gain so a new velocity never steps on a ringing tail.
+function envelope(gain, time, peak, attack, length, sustain = 0.001, release = 0) {
+  const end = time + length;
+  const floor = Math.max(0.0001, peak * 0.001);
+  gain.setValueAtTime(0, time);
+  gain.linearRampToValueAtTime(peak, time + attack);
+  gain.exponentialRampToValueAtTime(Math.max(floor, peak * sustain), end);
+  if (release) gain.exponentialRampToValueAtTime(floor, end + release);
+  gain.linearRampToValueAtTime(0, end + release + 0.008);
+  return end + release + 0.008;
+}
+
+// Reach 99% of the new level in 30 ms.
+function smooth(gain, value, time) {
+  gain.setTargetAtTime(value, time, 0.03 / 4.605);
+}
+
+function createMaster(ctx) {
+  const input = new BiquadFilterNode(ctx, { type: "highpass", frequency: 24, Q: -3 });
+  const tone = new BiquadFilterNode(ctx, { frequency: Math.min(9600, ctx.sampleRate * 0.45), Q: -3 });
+  // Oversample the soft clipper to reduce aliasing.
+  const curve = Float32Array.from({ length: 16385 }, (_, i) => 0.86 * Math.tanh(1.55 * (i / 8192 - 1)));
+  const warmth = new WaveShaperNode(ctx, { curve, oversample: "4x" });
+  const volume = new GainNode(ctx);
+  input.connect(tone).connect(warmth).connect(volume).connect(ctx.destination);
+  return { input, volume };
+}
+
+function createStudio(ctx, beat, random) {
+  const { input, volume } = createMaster(ctx);
+  const keys = new GainNode(ctx);
+  const guitarBody = new BiquadFilterNode(ctx, { type: "peaking", frequency: 198, Q: 2.4, gain: 2.7 });
+  const neck = new BiquadFilterNode(ctx, { type: "peaking", frequency: 423, Q: 2, gain: 1.6 });
+  guitarBody.connect(neck).connect(keys);
+  const drums = new GainNode(ctx);
+  const percussionTone = new BiquadFilterNode(ctx, { frequency: 7500, Q: -3 });
+  // Keep the initial stick impact and bring up quieter wire and skin tails
+  // in parallel. The bass and kick bypass this short, driven room.
+  const crush = new WaveShaperNode(ctx, {
+    curve: Float32Array.from({ length: 8193 }, (_, i) => 0.136 * Math.tanh(10 * (i / 4096 - 1))),
+    oversample: "4x",
+  });
+  const accents = new GainNode(ctx);
+  const duck = new GainNode(ctx);
+  const lowEnd = new GainNode(ctx);
+  lowEnd.connect(input);
+  drums.connect(percussionTone);
+  percussionTone.connect(new GainNode(ctx, { gain: 0.72 })).connect(input);
+  percussionTone.connect(crush).connect(new GainNode(ctx, { gain: 0.43 })).connect(input);
+  accents.connect(keys);
+  duck.connect(new GainNode(ctx, { gain: 1.11 })).connect(input);
+
+  // Worn tape on the harmonic bus only. Its speed wavers slowly with a
+  // smaller flutter riding on top. Keep the kick, bass and snare centered.
+  const tape = new DelayNode(ctx, { delayTime: 0.008, maxDelayTime: 0.02 });
+  for (const [frequency, depth] of [[0.29, 0.00124], [4.13, 0.000043]]) {
+    const speed = new OscillatorNode(ctx, { frequency });
+    speed.connect(new GainNode(ctx, { gain: depth })).connect(tape.delayTime);
+    speed.start();
+  }
+  const rolloff = new BiquadFilterNode(ctx, { frequency: 4720, Q: -3 });
+  keys.connect(tape).connect(rolloff).connect(duck);
+
+  // Two quiet, dark echoes behind the melodic accents. No feedback loop.
+  const dark = new BiquadFilterNode(ctx, { frequency: 1790, Q: -3 });
+  accents.connect(dark);
+  for (const [beats, pan, gain] of [[0.75, 0.46, 0.19], [1.5, -0.38, 0.076]]) {
+    const delay = new DelayNode(ctx, { delayTime: beat * beats, maxDelayTime: 2 });
+    dark.connect(delay).connect(new StereoPannerNode(ctx, { pan }))
+      .connect(new GainNode(ctx, { gain })).connect(keys);
+  }
+
+  // Generate the room response and drum noise locally, once per session.
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = 2 * random() - 1;
+  const room = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.6), ctx.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const tail = room.getChannelData(channel);
+    // Discrete wall reflections precede the diffuse field. Normalize its
+    // energy for the sample rate, independently of the browser's defaults.
+    const reflections = channel ? [0.019, 0.031, 0.053] : [0.012, 0.039, 0.047];
+    reflections.forEach((t, i) => { tail[Math.round(t * ctx.sampleRate)] = [0.42, -0.24, 0.17][i]; });
+    const scale = 0.55 * Math.sqrt(6 * 6.9 / tail.length);
+    for (let i = Math.floor(0.028 * ctx.sampleRate); i < tail.length; i++) {
+      tail[i] += (2 * random() - 1) * scale * Math.exp(-6.9 * i / tail.length);
+    }
+  }
+  const reverb = new ConvolverNode(ctx, { buffer: room, disableNormalization: true });
+  const roomTone = new BiquadFilterNode(ctx, { frequency: 3300, Q: -4 });
+  rolloff.connect(reverb);
+  percussionTone.connect(new GainNode(ctx, { gain: 0.32 })).connect(reverb);
+  reverb.connect(roomTone).connect(new GainNode(ctx, { gain: 0.44 })).connect(input);
+
+  function play(source, output, time, peak, attack, length, sustain, release) {
+    const amp = new GainNode(ctx);
+    source.connect(amp).connect(output);
+    const end = envelope(amp.gain, time, peak, attack, length, sustain, release);
+    if (source.buffer === noise) source.start(time, random() * 0.4);
+    else source.start(time);
+    source.stop(end);
+    return source;
+  }
+
+  function noiseBurst(output, time, center, q, peak, attack, length) {
+    const band = new BiquadFilterNode(ctx, {
+      type: "bandpass", frequency: Math.min(center, ctx.sampleRate * 0.45), Q: q,
+    });
+    const hiss = new AudioBufferSourceNode(ctx, { buffer: noise });
+    band.connect(output);
+    play(hiss, band, time, peak, attack, length);
+  }
+
+  // Pressure, lip and bow motion vary over a sustained note. A common
+  // curve for the partials keeps a single wind player in tune with itself.
+  function inflection(duration, scoop, depth) {
+    const phase = random() * Math.PI * 2;
+    const speed = 4.65 + random() * 0.75;
+    return Float32Array.from({ length: 64 }, (_, i) => {
+      const t = duration * i / 63;
+      const flutter = depth * Math.min(1, t * 3) * Math.sin(phase + speed * t * 2 * Math.PI);
+      return scoop * Math.exp(-t * 34) + flutter - 4 * (t / duration) ** 4;
+    });
+  }
+
+  let previousBass;
+  function pitched(event, time) {
+    const { voice, note, length, pan, velocity: v } = event;
+    const bass = ["Upright", "Sub", "Finger bass"].includes(voice);
+    const muted = voice === "Muted guitar";
+    const guitar = muted || voice === "Nylon guitar";
+    const output = bass ? lowEnd : new StereoPannerNode(ctx, { pan });
+    const lead = ["Vibraphone", "Hollow pluck", "Soft synth", "Bamboo flute", "Muted brass"].includes(voice);
+    if (!bass) {
+      const level = new GainNode(ctx, { gain: event.level ?? 1 });
+      output.connect(level).connect(lead ? accents : guitar ? guitarBody : keys);
+    }
+    const hz = 440 * 2 ** ((note - 69) / 12);
+    const duration = length * beat;
+    const release = bass ? 0.12 : muted ? 0.072 : 0.49;
+    const touch = v * (0.93 + 0.12 * random());
+
+    // A short slide on connected bass notes. A fresh downbeat stays firm.
+    const slide = bass && previousBass && event.time > 0.1 && time - previousBass.end < 0.25
+      ? Math.max(-210, Math.min(210, (previousBass.note - note) * 100)) : 0;
+    if (bass) previousBass = { note, end: time + duration };
+
+    function partial(ratio, level, attack, decay, type = "sine") {
+      const frequency = hz * ratio;
+      if (frequency >= 0.47 * ctx.sampleRate) return;
+      const fade = Math.min(1, (0.47 * ctx.sampleRate - frequency) / (0.0376 * ctx.sampleRate));
+      const osc = new OscillatorNode(ctx, { type, frequency });
+      if (bass) {
+        osc.detune.setValueAtTime(slide || 13, time);
+        osc.detune.setTargetAtTime(0, time, slide ? 0.019 : 0.009);
+      }
+      const hold = Math.min(duration, decay);
+      play(osc, output, time, level * touch * fade, attack, hold, 0.001 ** (hold / decay), release);
+    }
+
+    if (guitar || ["Felt piano", "Upright", "Finger bass"].includes(voice)) {
+      const piano = voice === "Felt piano";
+      const buffer = stringNote(ctx, voice, hz, duration + release + 0.01, touch, random);
+      const string = new AudioBufferSourceNode(ctx, { buffer });
+      if (guitar || bass) {
+        string.detune.setValueAtTime(slide || 5 + 12 * touch, time);
+        string.detune.setTargetAtTime(0, time, slide ? 0.019 : 0.013);
+      }
+      const level = bass ? 0.164 : muted ? 0.097 : piano ? 0.084 : 0.091;
+      play(string, output, time, level * v, piano ? 0.006 : 0.003, duration, 1, release);
+      if (guitar) {
+        // A softer second player picks on the opposite side. Different
+        // position, tuning and onset avoid a copy with a fixed comb delay.
+        const second = stringNote(ctx, voice, hz * 0.9978, duration + release + 0.02, touch * 0.81, random);
+        const far = new StereoPannerNode(ctx, { pan: pan < 0 ? 0.7 : -0.7 });
+        far.connect(guitarBody);
+        play(new AudioBufferSourceNode(ctx, { buffer: second }), far, time + 0.013 + random() * 0.014,
+          level * v * 0.43 * (event.level ?? 1), 0.006, duration, 0.71, release);
+        noiseBurst(output, time + duration, 1120, 1.5, 0.021 * v, 0.008, 0.071);
+      }
+      // Short hammer, nail or finger contact and soundboard resonance.
+      noiseBurst(output, time, (bass ? 460 : piano ? 900 : 1750) * (0.6 + v), 0.96,
+        (guitar ? 0.047 : 0.018) * v * v, 0.002, muted ? 0.032 : piano ? 0.084 : 0.055);
+      if (bass) {
+        partial(1, 0.042, 0.029, 13);
+        partial(2, 0.024, 0.008, 2.8);
+      }
+    } else if (voice === "Electric piano") {
+      const damp = duration < 1 ? 0.13 : 0.32;
+      const tremolo = Float32Array.from({ length: 48 }, (_, i) =>
+        pan + 0.18 * Math.sin((time + duration * i / 47) * 2 * Math.PI * 2.8));
+      output.pan.setValueCurveAtTime(tremolo, time, duration);
+      const buffer = tineNote(ctx, hz, duration + damp + 0.01, touch, random());
+      play(new AudioBufferSourceNode(ctx, { buffer }), output, time, 0.158, 0.005, duration, 1, damp);
+      noiseBurst(output, time, 720, 0.75, 0.025 * touch ** 2, 0.003, 0.072);
+      noiseBurst(output, time + duration, 470, 1.1, 0.011 * touch, 0.004, 0.063);
+    } else if (voice === "Tape strings") {
+      // Each bow settles at a slightly different speed and tuning.
+      const filter = new BiquadFilterNode(ctx, { Q: -4 });
+      filter.frequency.setValueAtTime(hz * 1.7, time);
+      filter.frequency.exponentialRampToValueAtTime(780 + hz * (1.2 + touch), time + 0.52);
+      filter.frequency.exponentialRampToValueAtTime(550 + hz, time + duration);
+      filter.connect(output);
+      noiseBurst(filter, time, 1330, 1.4, 0.027 * touch, 0.036, 0.37);
+      for (const direction of [-1, 1]) {
+        const bow = new OscillatorNode(ctx, { type: "sawtooth", frequency: hz });
+        const cents = direction * (3 + 3 * random());
+        const motion = inflection(duration, 7 * direction, 3).map(x => x + cents);
+        bow.detune.setValueCurveAtTime(motion, time, duration);
+        const seat = new StereoPannerNode(ctx, { pan: direction * 0.51 });
+        seat.connect(filter);
+        play(bow, seat, time + random() * 0.027, 0.033 * touch, 0.19 + random() * 0.13,
+          duration, 0.74, 0.78);
+      }
+    } else if (voice === "Bamboo flute" || voice === "Muted brass") {
+      // Breath precedes the pitch. Brass brightens after the lip attack,
+      // while the flute pulses more in its upper partials than its core.
+      const flute = voice === "Bamboo flute";
+      noiseBurst(output, time, flute ? 2730 : 1020, 1.26, touch * (flute ? 0.049 : 0.024), 0.023, 0.38);
+      noiseBurst(output, time + duration - 0.044, 2050, 1.2, touch * 0.017, 0.02, 0.13);
+      const timbre = new BiquadFilterNode(ctx, { frequency: 800, Q: -3 });
+      timbre.connect(output);
+      timbre.frequency.setValueAtTime(670, time);
+      timbre.frequency.exponentialRampToValueAtTime((flute ? 1750 : 1150) + 880 * v, time + 0.115);
+      timbre.frequency.exponentialRampToValueAtTime(840, time + duration);
+      const levels = flute ? [0.059, 0.016, 0.008, 0.003] : [0.054, 0.034, 0.026, 0.021, 0.011, 0.007];
+      const breathPitch = inflection(duration, flute ? 11 : -32, flute ? 3.2 : 7);
+      levels.forEach((amp, i) => {
+        const osc = new OscillatorNode(ctx, { frequency: hz * (i + 1) });
+        osc.detune.setValueCurveAtTime(breathPitch, time, duration);
+        const start = time + (flute ? 0.019 : 0.006) + i * 0.005;
+        const breath = new GainNode(ctx);
+        breath.connect(timbre);
+        if (i > 0) {
+          const pulse = new OscillatorNode(ctx, { frequency: 5.1 });
+          pulse.connect(new GainNode(ctx, { gain: flute ? 0.19 : 0.07 })).connect(breath.gain);
+          pulse.start(start + 0.13);
+          pulse.stop(start + duration + 0.24);
+        }
+        play(osc, breath, start, amp * touch, 0.034 + i * 0.013, duration, 0.54, 0.21);
+      });
+    } else if (voice === "Drawbar organ") {
+      output.pan.setValueCurveAtTime([-0.14, 0, 0.14, 0, -0.14].map(x => x + pan), time, duration);
+      partial(1, 0.035, 0.036, 34);
+      partial(1.999, 0.017, 0.042, 34);
+      partial(3.002, 0.009, 0.027, 34);
+      partial(4, 0.004, 0.04, 34);
+      partial(3, 0.013 * v, 0.004, 0.65);
+      noiseBurst(output, time, 1420, 1.7, 0.012 * v, 0.001, 0.035);
+    } else if (voice === "Sub") {
+      // The upper harmonics open for the finger attack and settle back
+      // into the fundamental. Leave enough midrange for small speakers.
+      partial(1, 0.142, 0.012, 14);
+      partial(1, 0.033, 0.008, 5, "triangle");
+      partial(2, 0.071 * v, 0.006, 4.6);
+      partial(3, 0.042 * v, 0.003, 1.9);
+      partial(4, 0.026 * v, 0.006, 0.56);
+      partial(5, 0.017 * v, 0.004, 0.29);
+    } else if (voice === "Vibraphone") {
+      partial(1, 0.052, 0.008, 4.2);
+      partial(1.006, 0.01, 0.013, 3.1);
+      partial(3.983, 0.019 * v, 0.003, 0.81);
+      partial(9.18, 0.01 * v, 0.002, 0.18);
+    } else if (voice === "Hollow pluck") {
+      partial(1, 0.07, 0.004, 1.82);
+      partial(3, 0.03 * v, 0.002, 0.93);
+      partial(5.01, 0.013 * v, 0.002, 0.43);
+      noiseBurst(output, time, 2500, 1.6, 0.019 * touch, 0.002, 0.063);
+    } else {
+      partial(0.997, 0.031, 0.076, 7.2, "triangle");
+      partial(1.003, 0.03, 0.105, 7.2, "triangle");
+      partial(2.001, 0.009 * v, 0.13, 4);
+    }
+  }
+
+  function drum(voice, time, velocity) {
+    const hat = voice === "Hat" || voice === "Shaker" || voice === "Open hat";
+    const pan = hat ? 0.24 : -0.105;
+    const out = voice === "Kick" ? input : new StereoPannerNode(ctx, { pan });
+    if (out !== input) out.connect(drums);
+    const pitch = 0.975 + 0.05 * random();
+    const hit = velocity * (0.95 + 0.1 * random());
+
+    function mode(hz, gain, length, bend = 1, offset = 0) {
+      const start = time + offset;
+      const osc = new OscillatorNode(ctx);
+      osc.frequency.setValueAtTime(hz * pitch * bend, start);
+      osc.frequency.exponentialRampToValueAtTime(hz * pitch, start + Math.min(length / 2, 0.035));
+      return play(osc, out, start, hit * gain, 0.0017, length);
+    }
+
+    if (voice === "Kick") {
+      // Short beater, shell and a round skin tone. Leave room for the bass.
+      noiseBurst(out, time, 1300 + hit * 800, 0.82, 0.112 * hit ** 2, 0.001, 0.042);
+      mode(109, 0.127, 0.174, 1.58);
+      mode(176, 0.052, 0.105, 1.35);
+      // The sub fills in just behind each kick, including high pickups.
+      lowEnd.gain.setValueAtTime(1, time);
+      lowEnd.gain.linearRampToValueAtTime(1 - 0.56 * hit, time + 0.008);
+      lowEnd.gain.linearRampToValueAtTime(1, time + 0.146);
+      duck.gain.setValueAtTime(1, time);
+      duck.gain.linearRampToValueAtTime(1 - 0.19 * hit, time + 0.014);
+      duck.gain.exponentialRampToValueAtTime(1, time + 0.21);
+      const kick = new OscillatorNode(ctx);
+      kick.frequency.setValueAtTime(161 + 28 * hit, time);
+      kick.frequency.exponentialRampToValueAtTime(86 * pitch, time + 0.016);
+      kick.frequency.exponentialRampToValueAtTime(58 * pitch, time + 0.069);
+      kick.frequency.exponentialRampToValueAtTime(51 * pitch, time + 0.28);
+      return play(kick, out, time, 0.34 * hit, 0.0019, 0.093, 0.32, 0.28);
+    }
+
+    if (hat) {
+      // The stick and the moving metal have different spectra and lifetimes.
+      const shaker = voice === "Shaker";
+      const length = (voice === "Open hat" ? 0.39 : shaker ? 0.19 : 0.118) * (0.82 + random() * 0.38);
+      noiseBurst(out, time, 6450 * pitch, 1.27, 0.096 * hit, shaker ? 0.014 : 0.002, length);
+      noiseBurst(out, time + 0.009, 9130 * pitch, 1.88, 0.052 * hit, 0.01, 1.22 * length);
+      if (!shaker) {
+        for (const hz of [3521, 4627, 5923, 7517]) mode(hz, 0.009, length * (0.55 + random()));
+      }
+    } else if (voice === "Conga") {
+      mode(189, 0.112, 0.29, 1.23);
+      mode(314, 0.056, 0.17, 1.13);
+      noiseBurst(out, time, 1740, 1.2, hit * 0.123, 0.001, 0.068);
+    } else if (voice === "Clap") {
+      mode(201, 0.112, 0.18, 1.17);
+      for (const offset of [0, 0.009, 0.021]) {
+        noiseBurst(out, time + offset, 1520 * pitch, 1.13, 0.307 * hit, 0.001, 0.049);
+      }
+      noiseBurst(out, time + 0.019, 2840, 0.93, 0.182 * hit, 0.003, 0.35);
+    } else if (voice === "Rim") {
+      mode(436, 0.072, 0.089, 1.06);
+      mode(723, 0.049, 0.066, 1.03);
+      mode(1379, 0.036, 0.06, 1, 0.002);
+      noiseBurst(out, time, 2350, 0.91, 0.21 * hit, 0.001, 0.092);
+      noiseBurst(out, time + 0.006, 1370, 1.4, 0.084 * hit, 0.004, 0.209);
+    } else {
+      const brush = voice === "Brush";
+      mode(183, brush ? 0.07 : 0.126, 0.23, 1.19);
+      // Several wire contacts follow the drum head instead of fading
+      // all the noise together from a single peak.
+      for (const delay of [0.018, 0.041, 0.078]) {
+        const gain = 0.105 * hit * Math.exp(-delay * 14);
+        noiseBurst(out, time + delay, 2650 + 1300 * random(), 1.35, gain, 0.003, 0.114);
+      }
+      mode(294, 0.051, 0.13, 1.1);
+      mode(411, 0.028, 0.1, 1.08);
+      noiseBurst(out, time, 1840 * pitch, 0.85, hit * (brush ? 0.14 : 0.31), brush ? 0.012 : 0.002, 0.21);
+      noiseBurst(out, time + 0.005, 3980 * pitch, 1.08, hit * 0.135, 0.006, brush ? 0.45 : 0.28);
+      noiseBurst(out, time + 0.019, 990, 1.27, hit * 0.076, brush ? 0.035 : 0.003, 0.31);
+    }
+  }
+
+  function schedule(bar, start) {
+    let downbeat;
+    for (const event of bar.events) {
+      const time = start + event.time * beat;
+      if (event.note !== undefined) pitched(event, time);
+      else {
+        const source = drum(event.voice, time, event.velocity);
+        if (event.voice === "Kick" && !downbeat) downbeat = source;
+      }
+    }
+    return downbeat;
+  }
+  return { schedule, volume };
+}
+
+// Use the audio clock, including in background
+// tabs. Each completed downbeat queues another bar about ten seconds ahead.
+function startMix(ctx, level, music = compose()) {
+  const beat = 60 / 74;
+  const studio = createStudio(ctx, beat, Math.random);
+  const meter = new AnalyserNode(ctx, { fftSize: 1024, smoothingTimeConstant: 0.78 });
+  studio.volume.connect(meter);
+  const start = ctx.currentTime + 0.06;
+  const queue = [];
+  let next = start;
+  let stopped = false;
+  studio.volume.gain.setValueAtTime(level, ctx.currentTime);
+
+  function fill() {
+    if (stopped) return;
+    const now = ctx.currentTime;
+    while (queue.length > 1 && queue[1].time <= now) queue.shift();
+    if (next < now) next = now + 0.04;
+    while (next < now + 12 * beat) {
+      const bar = music.next().value;
+      queue.push({ time: next, track: bar.track, keys: bar.keys, lead: bar.lead });
+      studio.schedule(bar, next).onended = fill;
+      next += 4 * beat;
+    }
+  }
+  fill();
+
+  return {
+    meter,
+    current() {
+      return queue.findLast(item => item.time <= ctx.currentTime) ?? queue[0];
+    },
+    setVolume(value) {
+      smooth(studio.volume.gain, value, ctx.currentTime);
+    },
+    stop() {
+      stopped = true;
+      smooth(studio.volume.gain, 0, ctx.currentTime);
+      setTimeout(() => ctx.close(), 80);
+    },
+  };
+}

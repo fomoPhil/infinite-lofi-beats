@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 184" role="img" aria-labelledby="title desc">
+  <title id="title">One 56-bar arrangement</title>
+  <desc id="desc">Each lit square is one bar. Eight bars open the song, sixteen develop the groove, eight thin it out, sixteen bring it back, and eight blend into the next song.</desc>
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#15152f"/><stop offset=".6" stop-color="#2c2453"/>
+      <stop offset="1" stop-color="#9c6090"/>
+    </linearGradient>
+    <path id="star" d="M2 0h2v2h2v2H4v2H2V4H0V2h2Z"/>
+    <path id="eight" d="M0 0h12v16H0z M16 0h12v16H16z M32 0h12v16H32z M48 0h12v16H48z M64 0h12v16H64z M80 0h12v16H80z M96 0h12v16H96z M112 0h12v16h-12z"/>
+    <g id="block">
+      <path d="M0 40V18h14V8h4V0h2v8h8v15h6v-9h22v12h8V6h26v13h12v-6h14v-3h4v3h8v27z" fill="#221e42"/>
+      <path d="M18 14h4v2h-4z M39 20h6v2h-6z M68 10h4v2h-4z M76 16h4v2h-4z M108 18h4v2h-4z" fill="#ffbd83"/>
+    </g>
+  </defs>
+  <g shape-rendering="crispEdges">
+    <path fill="url(#dusk)" d="M0 0h960v184H0z"/>
+    <g fill="#ffedc7">
+      <use href="#star" x="38" y="22"/><use href="#star" x="462" y="16"/><use href="#star" x="740" y="33"/>
+      <path opacity=".6" d="M139 16h2v2h-2zM235 26h2v2h-2zM357 19h2v2h-2zM532 32h2v2h-2zM681 16h2v2h-2zM903 19h2v2h-2zM597 124h2v2h-2zM206 110h2v2h-2zM32 128h2v2h-2zM913 112h2v2h-2z"/>
+    </g>
+    <g transform="translate(34 68)">
+      <use href="#eight" fill="#ffa78e"/>
+      <g fill="#ffcf8b"><use href="#eight" x="128"/><use href="#eight" x="256"/></g>
+      <use href="#eight" x="384" fill="#afa3de"/>
+      <g fill="#ffcf8b"><use href="#eight" x="512"/><use href="#eight" x="640"/></g>
+      <use href="#eight" x="768" fill="#ec91ae"/>
+    </g>
+    <path d="M0 149h38v-6h22v6h42v-4h36v15h40v-7h44v-12h40v-4h4v4h14v15h46v-10h36v4h45v10h89v-6h28v-16h18v-6h4v6h18v7h40v7h46v10h24v-9h18v-5h54v8h75v-6h48v-14h18v-7h3v7h19v12h33v-7h62v43H0z" fill="#583e70"/>
+    <g transform="translate(0 148)">
+      <use href="#block" x="-8"/><use href="#block" x="120" y="5"/><use href="#block" x="248" y="2"/>
+      <use href="#block" x="376" y="10"/><use href="#block" x="504" y="2"/>
+      <use href="#block" x="632" y="6"/><use href="#block" x="760" y="-3"/><use href="#block" x="888" y="6"/>
+    </g>
+    <path fill="#14132a" d="M0 178h80v-6h38v-15h2v15h60v6h152v-6h66v3h118v-4h32v5h186v-4h22v-7h4v-10h-4v-16h2v3h3v2h5v-2h3v-3h2v16h-2v3h4v4h3v7h5v-2h6v3h-4v2h48v6h118v6H0z"/>
+  </g>
+  <g font-family="monospace" text-anchor="middle" fill="#fff6e6">
+    <g font-size="23" font-weight="bold">
+      <text x="96" y="51">Opening</text><text x="288" y="51">Groove</text>
+      <text x="480" y="51">Break</text><text x="672" y="51">Return</text><text x="864" y="51">Blend</text>
+    </g>
+    <g font-size="20" fill="#efdffe">
+      <text x="96" y="117">8 bars</text><text x="288" y="117">16 bars</text>
+      <text x="480" y="117">8 bars</text><text x="672" y="117">16 bars</text><text x="864" y="117">8 bars</text>
+    </g>
+  </g>
+</svg>

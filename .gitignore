@@ -1,0 +1,13 @@
+# Local settings and credentials
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Local tooling and captures
+node_modules/
+*.log
+recordings/

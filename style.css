@@ -1,0 +1,139 @@
+:root {
+  color-scheme: dark;
+  --peach: #ffcf8b;
+  --ink: #16152d;
+  --gutter: clamp(24px, 4.4vw, 86px);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #fff8ee;
+  background: #121329;
+}
+
+* { box-sizing: border-box; }
+body, h1, h2, p { margin: 0; }
+body { min-height: 100svh; }
+#dusk {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  z-index: -1;
+}
+header, main, h1, .clock, .transport, .volume {
+  display: flex;
+  align-items: center;
+}
+header, main {
+  justify-content: space-between;
+  padding-inline: var(--gutter);
+}
+header { padding-top: clamp(24px, 4.6vh, 56px); }
+h1 {
+  gap: 13px;
+  font-size: clamp(20px, 1.8vw, 28px);
+  letter-spacing: -0.045em;
+  font-weight: 650;
+}
+h1 img { width: 1.75em; }
+.clock, output {
+  font-size: 15px;
+  font-weight: 520;
+  font-variant-numeric: tabular-nums;
+}
+.clock { gap: 14px; }
+#meter { width: 60px; height: 25px; }
+main {
+  position: fixed;
+  bottom: 0;
+  width: 100%;
+  height: max(104px, 17.5vh);
+  background: linear-gradient(transparent, #121329 30%);
+}
+.transport { gap: clamp(16px, 1.8vw, 32px); }
+button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  transition: transform 160ms ease-out, background-color 160ms ease-out, color 160ms ease-out;
+}
+button:active { transform: scale(0.96); }
+button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+#play {
+  width: clamp(66px, 5.8vw, 88px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--peach);
+  box-shadow: inset 0 1px 2px #ffffff65, 0 3px 8px #06061736;
+}
+#play svg { width: 44%; grid-area: 1 / 1; fill: var(--ink); }
+.on, .off {
+  transform-origin: center;
+  transition: transform 240ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms, filter 180ms;
+}
+button:not(.active) .off, button.active .on {
+  opacity: 0;
+  transform: scale(0.25);
+  filter: blur(4px);
+}
+h2 { font-size: clamp(23px, 2.1vw, 36px); font-weight: 620; letter-spacing: -0.035em; }
+#instruments { margin-top: 6px; color: #c0bed6; font-size: clamp(14px, 1.15vw, 18px); }
+.volume { gap: 14px; }
+#mute { width: 44px; height: 44px; }
+#mute svg { width: 25px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+#volume {
+  --level: 35%;
+  appearance: none;
+  margin: 0;
+  width: clamp(145px, 15vw, 280px);
+  height: 44px;
+  cursor: pointer;
+  background: linear-gradient(to right, var(--peach) var(--level), #494761 var(--level)) center / 100% 5px no-repeat;
+}
+#volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--peach);
+}
+#volume::-moz-range-thumb { width: 16px; height: 16px; border: none; border-radius: 50%; background: var(--peach); }
+output { width: 4ch; text-align: right; }
+#error { position: absolute; bottom: 100%; background: var(--ink); }
+#error:not(:empty) { padding: 12px; }
+@media (hover: hover) {
+  #play:hover { background: #ffdbab; }
+  #mute:hover { color: var(--peach); }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  :root { --gutter: 6vw; }
+  #dusk { height: min(100%, calc((100% - 136px) / 0.825)); }
+  h1 { font-size: 18px; gap: 8px; }
+  .clock { gap: 9px; font-size: 13px; }
+  #meter { width: 37px; height: 20px; }
+  main { flex-direction: column; justify-content: center; align-items: stretch; gap: 9px; height: max(17.5vh, 136px); }
+  #play { width: 58px; }
+  h2 { font-size: 22px; }
+  #instruments { font-size: 13px; margin-top: 4px; }
+  #volume { flex: 1; min-width: 0; }
+  .volume { margin-left: -10px; gap: 10px; }
+}
+@media (max-height: 550px) and (orientation: landscape) {
+  #dusk { height: min(100%, calc((100% - 68px) / 0.825)); }
+  :root { --gutter: 3vw; }
+  header { padding-top: 14px; }
+  h1 { font-size: 17px; }
+  main { height: 68px; }
+  #play { width: 48px; }
+  .transport, .volume { gap: 8px; }
+  h2 { font-size: 18px; }
+  #instruments { font-size: 12px; margin-top: 2px; }
+  #volume { width: 17vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button, .on, .off { transition: none; }
+}

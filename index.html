@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#27234e">
+  <title>Infinite Lo-Fi Beats</title>
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="music.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="assets/dusk.js"></script>
+  <script defer src="player.js"></script>
+</head>
+<body>
+  <canvas id="dusk" aria-hidden="true"></canvas>
+  <header>
+    <h1><img src="assets/icon.svg" alt="">Infinite Lo-Fi</h1>
+    <div class="clock">
+      <canvas id="meter" width="120" height="50" aria-hidden="true"></canvas>
+      <time id="elapsed" aria-label="Elapsed playback time">00:00:00</time>
+    </div>
+  </header>
+  <main>
+    <div class="transport">
+      <button type="button" id="play" aria-label="Play" title="Play">
+        <svg class="on" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M8 5Q8 2 11 3.7L28 14Q31 16 28 18L11 28.3Q8 30 8 27Z"/>
+        </svg>
+        <svg class="off" viewBox="0 0 32 32" aria-hidden="true"><rect x="6" y="6" width="20" height="20" rx="3"/></svg>
+      </button>
+      <div aria-live="polite">
+        <h2 id="name"></h2>
+        <p id="instruments"></p>
+      </div>
+    </div>
+    <div class="volume">
+      <button type="button" id="mute" aria-label="Mute" title="Mute">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+          <path class="off" d="m16 10 5 5m0-5-5 5"/>
+        </svg>
+      </button>
+      <input id="volume" type="range" min="0" max="100" value="35" aria-label="Volume">
+      <output id="level" for="volume">35%</output>
+    </div>
+    <p id="error" role="alert"></p>
+  </main>
+</body>
+</html>
