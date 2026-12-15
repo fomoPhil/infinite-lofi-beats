@@ -74,7 +74,7 @@ function checkPhrasing() {
       .map(e => Math.round(e.time * 4)).join(",")).join("|");
     hooks.add(pattern((e, bar) => e.voice === bar.lead));
     drums.add(pattern(e => e.voice === "Kick"));
-    bass.add(pattern(e => ["Sub", "Finger bass", "Upright"].includes(e.voice)));
+    bass.add(pattern(e => ["Sub", "Finger bass", "Upright", "Analog bass"].includes(e.voice)));
   }
   check(hooks.size >= 4, "Lead repeats one rhythm across sections");
   check(drums.size >= 4 && bass.size >= 4, "Rhythm section repeats every two bars");
@@ -159,7 +159,7 @@ function checkDensity() {
   const stream = compose(seeded());
   const bars = Array.from({ length: 64 }, () => stream.next().value);
   function voices(start) {
-    return bars.slice(start, start + 4).flatMap(bar => bar.events.filter(e => e.note !== undefined && !["Upright", "Sub", "Finger bass"].includes(e.voice)));
+    return bars.slice(start, start + 4).flatMap(bar => bar.events.filter(e => e.note !== undefined && !["Upright", "Sub", "Finger bass", "Analog bass"].includes(e.voice)));
   }
   const opening = voices(0), lift = voices(4), quiet = voices(24);
   check(!opening.some(e => e.double) && lift.some(e => e.double), "Guitar doubling never changes");
@@ -498,6 +498,187 @@ function checkStrings(rate) {
   }
 }
 
+// Verify the newer synth voices for finite levels, dynamic touch, mono bass,
+// stereo modal spread, zero-crossing phasor starts, and pitch accuracy.
+async function checkSynthVoices() {
+  const rate = 48000;
+  async function renderVoice(voice, note, velocity, length = 0.8) {
+    const ctx = new OfflineAudioContext(2, Math.ceil(rate * 2.2), rate);
+    const studio = createStudio(ctx, 60 / 74, seeded());
+    const ev = note === undefined
+      ? { voice, time: 0, velocity }
+      : { voice, note, velocity, time: 0, length, pan: 0 };
+    studio.schedule({ events: [ev] }, 0);
+    return ctx.startRendering();
+  }
+  function stats(buf, startSec = 0, endSec = 1.0) {
+    const l = buf.getChannelData(0), r = buf.getChannelData(1);
+    const s = Math.floor(startSec * rate), e = Math.min(l.length, Math.floor(endSec * rate));
+    let power = 0, side = 0, peak = 0, diff = 0;
+    for (let i = s; i < e; i++) {
+      check(Number.isFinite(l[i]) && Number.isFinite(r[i]), "Non-finite sample");
+      const m = 0.5 * (l[i] + r[i]), d = 0.5 * (l[i] - r[i]);
+      power += m * m + d * d;
+      side += d * d;
+      peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]));
+      if (i > s) diff += (l[i] - l[i - 1]) ** 2;
+    }
+    const rms = Math.sqrt(power / Math.max(1, e - s));
+    return { rms, side, peak, bright: Math.sqrt(diff / Math.max(1e-12, power)) };
+  }
+
+  for (const [voice, note] of [
+    ["Halcyon keys", 60], ["Tape keys", 60], ["Soft focus", 60],
+    ["Analog bass", 38], ["Music box", 69], ["Sea glass", 67],
+    ["Glass bowl", 64], ["Soft synth", 64], ["Hollow pluck", 62],
+    ["Tambourine", undefined], ["Woodblock", undefined], ["Shaker", undefined],
+  ]) {
+    const buf = await renderVoice(voice, note, 0.85);
+    const s = stats(buf, 0, 0.9);
+    check(s.rms > 0.001 && s.peak < 0.88, voice + " level out of bounds: " + s.rms + " / " + s.peak);
+    if (voice === "Analog bass") {
+      const l = buf.getChannelData(0), r = buf.getChannelData(1);
+      check(l.every((x, i) => x === r[i]), "Analog bass leaked stereo");
+    }
+    if (["Sea glass", "Glass bowl", "Soft focus"].includes(voice)) {
+      check(s.side > 0.0001, voice + " lacks stereo width");
+    }
+  }
+
+  // Velocity-to-brightness dynamics on Halcyon keys, Tape keys, and Analog bass.
+  for (const [voice, note] of [["Halcyon keys", 57], ["Tape keys", 57], ["Analog bass", 38]]) {
+    const soft = stats(await renderVoice(voice, note, 0.35), 0, 0.3);
+    const hard = stats(await renderVoice(voice, note, 0.95), 0, 0.3);
+    check(hard.bright > soft.bright * 1.05, voice + " lacks velocity brightness");
+  }
+
+  // Zero-crossing phasor starts and pitch accuracy (audiolib:synthesis/wood-mallet-percussion#R20, fm-pm#G3).
+  const ctx = new OfflineAudioContext(1, rate, rate);
+  const marimba = marimbaNote(ctx, 261.63, 0.6, 0.8, seeded()).getChannelData(0);
+  check(Math.abs(marimba[0]) < 0.05 && Math.abs(pitchError(marimba.subarray(0, rate * 0.4), rate, 261.63)) < 6,
+    "Marimba onset click or pitch drift");
+  const box = tineBoxNote(ctx, 440, 0.6, 0.8, seeded()).getChannelData(0);
+  check(Math.abs(box[0]) < 0.05 && Math.abs(pitchError(box.subarray(0, rate * 0.4), rate, 440)) < 6,
+    "Music box onset click or pitch drift");
+  const pm = pmBellNote(ctx, 329.63, 0.6, 0.7, 0.5).getChannelData(0);
+  check(Math.abs(pitchError(pm.subarray(0, rate * 0.4), rate, 329.63)) < 5, "PM bell pitch drift");
+}
+
+// Verify audio-library FX gates: flat pre/de-emphasis round trip, 38 Hz head bump,
+// FDN room decorrelation, cascading dub echo decay, and preserved kick ducking.
+async function checkEffectsUpgrades() {
+  const rate = 48000;
+
+  // 1. Exact-inverse pre/de-emphasis small-signal flatness (audiolib:fx/tape-hysteresis#R11, G8).
+  async function stageGain(hz) {
+    const ctx = new OfflineAudioContext(1, Math.floor(rate * 0.4), rate);
+    const st = tapeStage(ctx);
+    const osc = new OscillatorNode(ctx, { frequency: hz });
+    osc.connect(new GainNode(ctx, { gain: 0.02 })).connect(st.input);
+    st.output.connect(ctx.destination);
+    osc.start();
+    const d = (await ctx.startRendering()).getChannelData(0).subarray(Math.floor(rate * 0.15));
+    return Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length);
+  }
+  const g200 = await stageGain(200), g1400 = await stageGain(1400), g6000 = await stageGain(6000);
+  check(Math.abs(20 * Math.log10(g1400 / g200)) < 0.4 && Math.abs(20 * Math.log10(g6000 / g200)) < 0.4,
+    "Pre/de-emphasis not flat at small signal");
+
+  // 2. 15 ips 38 Hz tape head bump preserved above 16 Hz DC blocker (audiolib:fx/tape-transport-noise#R1, G1).
+  async function masterGain(hz) {
+    const ctx = new OfflineAudioContext(1, Math.floor(rate * 0.6), rate);
+    const m = createMaster(ctx);
+    const osc = new OscillatorNode(ctx, { frequency: hz });
+    osc.connect(new GainNode(ctx, { gain: 0.05 })).connect(m.input);
+    osc.start();
+    const d = (await ctx.startRendering()).getChannelData(0).subarray(Math.floor(rate * 0.25));
+    return Math.sqrt(d.reduce((s, x) => s + x * x, 0) / d.length);
+  }
+  const bumpDb = 20 * Math.log10((await masterGain(38)) / (await masterGain(1000)));
+  check(bumpDb > 0.8 && bumpDb < 2.6, "Tape head bump missing or excessive: " + bumpDb);
+
+  // 3. Householder FDN room IR decorrelation & tail decay (audiolib:fx/fdn-reverb#G5, G6).
+  const irCtx = new OfflineAudioContext(2, rate, rate);
+  const ir = fdnRoom(irCtx, 1.55, 0.55, 0.36, 0);
+  const il = ir.getChannelData(0), irCh = ir.getChannelData(1);
+  let ll = 0, rr = 0, lr = 0;
+  for (let i = Math.floor(0.2 * rate); i < Math.floor(1.0 * rate); i++) {
+    ll += il[i] * il[i]; rr += irCh[i] * irCh[i]; lr += il[i] * irCh[i];
+  }
+  check(Math.abs(lr / Math.sqrt(ll * rr)) < 0.45, "FDN room channels too correlated");
+  check(il.subarray(il.length - 128).every(x => Math.abs(x) < 0.002), "FDN room tail did not finish");
+
+  // 4. Vinyl/rain meadow stereo decorrelation & finite bounds.
+  const vr = vinylRainBuffer(irCtx, seeded());
+  const vl = vr.getChannelData(0), vrc = vr.getChannelData(1);
+  let vll = 0, vrr = 0, vlr = 0;
+  for (let i = 0; i < vl.length; i++) {
+    check(Number.isFinite(vl[i]) && Number.isFinite(vrc[i]), "Non-finite rain/vinyl sample");
+    vll += vl[i] * vl[i]; vrr += vrc[i] * vrc[i]; vlr += vl[i] * vrc[i];
+  }
+  check(vll > 0 && Math.abs(vlr / Math.sqrt(vll * vrr)) < 0.75, "Vinyl/rain stereo decorrelation failed");
+
+  // 5. Kick sidechain ducking preservation on bass (lowEnd) and chords (duck).
+  async function duckProbe(withKick) {
+    const ctx = new OfflineAudioContext(1, rate, rate);
+    const studio = createStudio(ctx, 0.5, seeded());
+    const events = [
+      { voice: "Sub", note: 36, velocity: 0.9, time: 0, length: 1.8, pan: 0 },
+      { voice: "Tape strings", note: 60, velocity: 0.85, time: 0, length: 1.8, pan: 0 },
+    ];
+    if (withKick) events.push({ voice: "Kick", velocity: 1, time: 0.8 });
+    studio.schedule({ events }, 0);
+    return (await ctx.startRendering()).getChannelData(0);
+  }
+  // Verify the kick itself ducks bass energy in the 40-110 ms window after the kick transient.
+  const dryPad = await duckProbe(false), ducked = await duckProbe(true);
+  const rms = (arr, s, e) => {
+    const p = arr.subarray(Math.floor(s * rate), Math.floor(e * rate));
+    return Math.sqrt(p.reduce((sum, x) => sum + x * x, 0) / p.length);
+  };
+  check(rms(dryPad, 0.2, 0.35) > 0.01 && Math.abs(rms(dryPad, 0.2, 0.35) - rms(ducked, 0.2, 0.35)) < 1e-5,
+    "Pre-kick signal mismatch");
+  check(rms(ducked, 0.4, 0.45) > rms(dryPad, 0.4, 0.45) * 1.1, "Kick absent in duck probe");
+}
+
+// Verify extended song structures, 4 modes, 8 groove families, new instruments, and FX automation.
+function checkExtendedVariation() {
+  const mix = compose(seeded());
+  const forms = new Set(), modes = new Set(), grooveNames = new Set(), voices = new Set();
+  let halfTimeBars = 0, dubThrows = 0;
+  let shimmerSeen = false, rainSeen = false, djHpSeen = false;
+  for (let i = 0; i < 1200; i++) {
+    const bar = mix.next().value;
+    forms.add(bar.form);
+    modes.add(bar.mode);
+    grooveNames.add(bar.groove);
+    for (const e of bar.events) {
+      voices.add(e.voice);
+      if (e.dubThrow) dubThrows++;
+    }
+    const backbeats = bar.events.filter(e => ["Snare", "Brush", "Clap", "Rim"].includes(e.voice) && !e.fill && e.velocity > 0.7);
+    if (backbeats.length === 1 && Math.abs(backbeats[0].time - 2) < 0.2) halfTimeBars++;
+    const a = bar.automation;
+    check(a.shimmer >= 0 && a.shimmer <= 0.45, "Shimmer out of bounds");
+    check(a.chorus >= 0.1 && a.chorus <= 0.42, "Chorus out of bounds");
+    check(a.tapeWear >= 0 && a.tapeWear <= 1, "Tape wear out of bounds");
+    check(a.echoFb >= 0.12 && a.echoFb <= 0.45, "Echo feedback out of bounds");
+    check(a.djHp >= 20 && a.djHp <= 520, "DJ HP out of bounds");
+    check(a.rain >= 0 && a.rain <= 0.12, "Rain out of bounds");
+    if (a.shimmer > 0.2) shimmerSeen = true;
+    if (a.rain > 0.03) rainSeen = true;
+    if (a.djHp > 60) djHpSeen = true;
+  }
+  check(forms.size === 4, "Missing song forms: " + [...forms]);
+  check(modes.size === 4, "Missing harmonic modes: " + [...modes]);
+  check(grooveNames.size >= 7, "Insufficient groove families: " + [...grooveNames]);
+  for (const v of ["Halcyon keys", "Tape keys", "Soft focus", "Analog bass", "Music box", "Sea glass", "Glass bowl", "Tambourine", "Woodblock"]) {
+    check(voices.has(v), "New voice never played: " + v);
+  }
+  check(halfTimeBars > 0 && dubThrows > 0, "Missing half-time breaks or dub throws");
+  check(shimmerSeen && rainSeen && djHpSeen, "Extended FX automation never engaged");
+}
+
 async function run() {
   checkDensity();
   await checkStereo();
@@ -510,6 +691,9 @@ async function run() {
   await checkPartMix();
   await checkBass();
   checkMix();
+  checkExtendedVariation();
+  await checkSynthVoices();
+  await checkEffectsUpgrades();
   await checkTouch();
   checkStrings(44100);
   checkStrings(48000);

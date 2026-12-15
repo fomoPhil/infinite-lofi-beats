@@ -1,36 +1,175 @@
 "use strict";
 
-// Each groove has a two-bar kick pattern, bass answers and an accent pattern.
-// Positions are sixteenth notes. Leave a dependable backbeat under the changes.
+// Bjorklund Euclidean rhythm generator.
+function bjorklund(steps, pulses) {
+  const pattern = Array.from({ length: steps }, () => false);
+  let bucket = 0;
+  for (let i = 0; i < steps; i++) {
+    bucket += pulses;
+    if (bucket >= steps) {
+      bucket -= steps;
+      pattern[i] = true;
+    }
+  }
+  return pattern;
+}
+
+const EUCLID_15_7 = bjorklund(15, 7);
+
+// Eight lo-fi groove families inspired by Boom-Bap, J Dilla, SP-1200,
+// Slow Honey, Bossa Lo-Fi, Push Pocket, Euclidean Drift, and Midnight Sway.
+// Positions are sixteenth notes. Every bar anchors beat 1 for steady kick ducking.
 const grooves = [
-  { kicks: [[0, 6, 9], [0, 3, 10, 14]], bass: [[0, 6, 10], [0, 7, 10, 14]], hats: [0, 2, 4, 6, 7, 8, 10, 12, 14], swing: 0.056 },
-  { kicks: [[0, 7, 10], [0, 5, 8, 11]], bass: [[0, 5, 10], [0, 8, 11]], hats: [0, 3, 4, 6, 8, 11, 12, 14, 15], swing: 0.025 },
-  { kicks: [[0, 3, 8, 14], [0, 6, 9]], bass: [[0, 3, 9, 14], [0, 6, 10]], hats: [0, 2, 5, 6, 8, 10, 13, 14], swing: 0.072 },
-  { kicks: [[0, 5, 10], [0, 7, 8, 13]], bass: [[0, 7, 10], [0, 5, 8, 13]], hats: [0, 2, 4, 7, 8, 10, 12, 15], swing: 0.04 },
+  {
+    name: "Boom-bap",
+    kicks: [[0, 6, 9], [0, 3, 10, 14]],
+    bass: [[0, 6, 10], [0, 7, 10, 14]],
+    hats: [0, 2, 4, 6, 7, 8, 10, 12, 14],
+    swing: 0.056, snareLag: 0.022,
+    hatMicro: [-0.007, 0.004, -0.006, 0.008],
+    ghostKick: 3,
+  },
+  {
+    name: "Dilla",
+    kicks: [[0, 7, 10], [0, 5, 8, 11]],
+    bass: [[0, 5, 10], [0, 8, 11]],
+    hats: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15],
+    swing: 0.068, snareLag: 0.032,
+    hatMicro: [-0.015, 0.011, -0.012, 0.022],
+    ghostKick: 3,
+  },
+  {
+    name: "SP-1200",
+    kicks: [[0, 3, 8, 14], [0, 6, 9]],
+    bass: [[0, 3, 9, 14], [0, 6, 10]],
+    hats: [0, 2, 5, 6, 8, 10, 13, 14],
+    swing: 0.072, snareLag: 0.025,
+    hatMicro: [0, 0.016, -0.004, 0.018],
+    ghostKick: 14,
+  },
+  {
+    name: "Slow Honey",
+    kicks: [[0, 5, 10], [0, 7, 8, 13]],
+    bass: [[0, 7, 10], [0, 5, 8, 13]],
+    hats: [0, 2, 4, 7, 8, 10, 12, 15],
+    swing: 0.044, snareLag: 0.028,
+    hatMicro: [0.006, 0.019, 0.010, 0.024],
+    ghostKick: 3,
+  },
+  {
+    name: "Bossa Lo-Fi",
+    kicks: [[0, 6, 12], [0, 6, 10, 14]],
+    bass: [[0, 6, 12], [0, 6, 10, 14]],
+    hats: [0, 2, 4, 6, 8, 10, 12, 14],
+    swing: 0.030, snareLag: 0.014,
+    hatMicro: [-0.004, 0.006, -0.004, 0.007],
+    clave: [0, 3, 6, 10, 12],
+  },
+  {
+    name: "Push Pocket",
+    kicks: [[0, 7, 10], [0, 3, 10, 13]],
+    bass: [[0, 7, 10], [0, 3, 10, 13]],
+    hats: [0, 2, 4, 6, 8, 9, 10, 12, 14, 15],
+    swing: 0.038, snareLag: -0.009,
+    hatMicro: [-0.009, 0.005, -0.007, 0.009],
+    ghostKick: 14,
+  },
+  {
+    name: "Euclidean Drift",
+    kicks: [[0, 6, 10], [0, 4, 9, 14]],
+    bass: [[0, 6, 10], [0, 6, 9, 14]],
+    hats: [0, 2, 4, 6, 8, 10, 12, 14],
+    euclidean: EUCLID_15_7,
+    swing: 0.052, snareLag: 0.020,
+    hatMicro: [-0.006, 0.009, -0.005, 0.012],
+  },
+  {
+    name: "Midnight Sway",
+    kicks: [[0, 9], [0, 7, 10]],
+    bass: [[0, 6, 9], [0, 7, 10, 14]],
+    hats: [0, 2, 4, 6, 8, 10, 12, 14],
+    swing: 0.060, snareLag: 0.030,
+    hatMicro: [0.005, 0.016, 0.008, 0.021],
+    ghostKick: 13,
+  },
 ];
+
+// Four lo-fi harmonic modes (ScaleTables.h & Terrarium seasons).
+const MODES = [
+  {
+    name: "Major",
+    scale: [0, 2, 4, 5, 7, 9, 11],
+    vamps: [[5, 3], [5, 1], [3, 0], [1, 4]],
+    turns: [[1, 4, 2, 5], [5, 3, 1, 4], [3, 2, 1, 0], [5, 2, 3, 1]],
+    avoidNinth: 2,
+    altFifth: 4,
+  },
+  {
+    name: "Dorian",
+    scale: [0, 2, 3, 5, 7, 9, 10],
+    vamps: [[0, 3], [0, 6], [1, 4], [3, 6]],
+    turns: [[1, 4, 3, 0], [6, 3, 1, 4], [5, 3, 1, 0], [3, 2, 1, 0]],
+    avoidNinth: 5,
+    altFifth: 4,
+  },
+  {
+    name: "Lydian",
+    scale: [0, 2, 4, 6, 7, 9, 11],
+    vamps: [[0, 1], [5, 0], [4, 1], [5, 4]],
+    turns: [[1, 4, 2, 5], [0, 1, 5, 4], [4, 2, 1, 0], [5, 1, 4, 0]],
+    avoidNinth: 6,
+    altFifth: 4,
+  },
+  {
+    name: "Aeolian",
+    scale: [0, 2, 3, 5, 7, 8, 10],
+    vamps: [[0, 5], [0, 6], [3, 5], [5, 6]],
+    turns: [[3, 6, 2, 5], [5, 6, 3, 4], [0, 6, 5, 4], [3, 5, 6, 0]],
+    avoidNinth: 1,
+    altFifth: 4,
+  },
+];
+
+const FORMS = ["Classic Arc", "Slow Bloom", "Dub Cut", "Late Night"];
+
+// Deterministic occurrence hash for Elektron-style trig probability.
+// audiolib:seq/elektron-sequencing#R16; audiolib:web/web-audio#R17
+function trigHash(seed, songId, phrase, bar, lane, step) {
+  let h = (seed ^ Math.imul(songId + 1, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ ((phrase << 8) | (bar << 4) | step), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ Math.imul(lane + 3, 0xc2b2ae35), 0x27d4eb2d) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
 
 // One pull writes one bar. Only the current song and its successor are kept.
 function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32) {
+  const sessionSeed = Math.floor(random() * 0xffffffff) >>> 0;
   const pick = items => items[Math.floor(random() * items.length)];
   const change = (items, last) => pick(items.filter(item => item !== last));
-  const scale = [0, 2, 4, 5, 7, 9, 11];
-  const vamps = [[5, 3], [5, 1], [3, 0], [1, 4]];
-  const turns = [[1, 4, 2, 5], [5, 3, 1, 4], [3, 2, 1, 0], [5, 2, 3, 1]];
-  const rhythm = ["Muted guitar", "Nylon guitar", "Pulse synth"];
-  const colors = ["Muted brass", "Bamboo flute", "Vibraphone", "Hollow pluck", "Soft synth"];
-  // Each song has a two-bar call and an answering contour. The rhythm
-  // belongs to the phrase so that a chord change needn't restart the tune.
+  const rhythmPool = ["Muted guitar", "Nylon guitar", "Pulse synth", "Halcyon keys", "Tape keys"];
+  const keysPool = ["Felt piano", "Electric piano", "Tape keys", "Halcyon keys"];
+  const bassPool = ["Upright", "Sub", "Finger bass", "Analog bass"];
+  const colors = ["Muted brass", "Bamboo flute", "Vibraphone", "Hollow pluck", "Soft synth", "Music box", "Sea glass"];
+
+  // Each song has a two-bar call and an answering contour. Keep notes 0 and 1
+  // inside bar 0 (steps <= 13) so the shifted answer also starts with a clear pair.
   function motif() {
-    const rhythm = pick([[3, 6, 10, 19, 22], [6, 9, 11, 17, 24], [2, 7, 15, 18, 23],
-      [5, 8, 14, 21, 26], [7, 10, 16, 19, 25]]);
-    const shape = pick([[0, 2, 1, -1, 0], [0, -1, -3, -2, -1], [0, 1, 3, 2, 1], [0, 2, 1, 0, -2]]);
+    const rhythm = pick([
+      [3, 6, 10, 19, 22], [6, 9, 11, 17, 24], [2, 7, 15, 18, 23],
+      [5, 8, 14, 21, 26], [7, 10, 16, 19, 25], [4, 9, 13, 20, 25],
+      [2, 6, 12, 18, 26],
+    ]);
+    const shape = pick([
+      [0, 2, 1, -1, 0], [0, -1, -3, -2, -1], [0, 1, 3, 2, 1],
+      [0, 2, 1, 0, -2], [0, -2, -1, 1, 0], [0, 3, 2, 0, -1],
+    ]);
     return { rhythm, shape };
   }
 
   // Keep the opening interval and its spacing. The answer enters one
   // sixteenth later, then turns back toward home with a new cadence.
   function respond({ rhythm, shape }) {
-    const cadence = pick([[14, 19, 26], [13, 17, 22], [15, 21, 25]]);
+    const cadence = pick([[14, 19, 26], [13, 17, 22], [15, 21, 25], [14, 20, 27]]);
     return {
       rhythm: [rhythm[0] + 1, rhythm[1] + 1, ...cadence],
       shape: [0, shape[1], shape[2], -Math.sign(shape[1]), 0],
@@ -39,11 +178,11 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
 
   // Plan the changes across whole sections. Establish a two-chord vamp,
   // stretch the harmony in the break, then bring the original pair back.
-  function progression(phrases, key, nextKey) {
-    const pair = pick(vamps);
+  function progression(mode, phrases, key, nextKey) {
+    const pair = pick(mode.vamps);
     const [a, b] = pair;
-    const [c, d] = change(vamps, pair);
-    const turn = pick(turns);
+    const [c, d] = change(mode.vamps, pair);
+    const turn = pick(mode.turns);
     const pivot = (nextKey - key + 12) % 12 === 7 ? 5 : 1;
     const sections = [
       [a, b, a, b, a, b, c, d],
@@ -59,45 +198,62 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   }
 
   function song(last) {
-    const home = last ? change(rhythm, last.home) : "Muted guitar";
-    const contrast = last ? change(rhythm, home) : "Pulse synth";
+    const id = last ? last.id + 1 : 0;
+    const form = id === 0 ? "Classic Arc" : change(FORMS, last.form);
+    const mode = id === 0 ? MODES[0] : change(MODES, last.mode);
+    const home = last ? change(rhythmPool, last.home) : "Muted guitar";
+    const contrast = last ? change(rhythmPool, home) : pick(["Pulse synth", "Halcyon keys", "Tape keys"]);
     const lead = last ? change(colors, last.lead) : pick(["Muted brass", "Bamboo flute"]);
     const groove = last ? change(grooves, last.groove) : pick([grooves[0], grooves[2]]);
     const call = motif();
+    const pad = id === 0 ? "Tape strings" : pick(["Tape strings", "Soft focus"]);
+    const keys = pick(keysPool.filter(k => k !== home && k !== contrast));
+    const breakVoice = id === 0 ? "Nylon guitar"
+      : pick(["Nylon guitar", "Tape keys", "Halcyon keys"].filter(b => b !== home));
     return {
-      id: last ? last.id + 1 : 0,
+      id, form, mode, home, contrast, lead, groove, pad, breakVoice, keys,
       key: last ? (last.key + pick([5, 7])) % 12 : pick([0, 3, 5, 7, 8, 10]),
-      home, contrast, lead, groove,
       alternate: change(grooves, groove),
       reply: change(colors, lead),
-      keys: pick(["Felt piano", "Electric piano"]),
-      bass: last ? change(["Upright", "Sub", "Finger bass"], last.bass) : "Sub",
+      bass: last ? change(bassPool, last.bass) : "Sub",
       kit: last ? change(["Clap", "Rim", "Snare"], last.kit) : pick(["Clap", "Snare"]),
       call, response: respond(call),
-      pocket: pick([0.014, 0.022, 0.032]),
-      bassLine: pick([[0, 0, 7, 0], [0, 7, 0, 12], [0, 12, 7, 0], [0, 0, 12, 7]]),
+      pocket: groove.snareLag ?? pick([0.014, 0.022, 0.032]),
+      bassLine: pick([
+        [0, 0, 7, 0], [0, 7, 0, 12], [0, 12, 7, 0],
+        [0, 0, 12, 7], [0, 7, 10, 7], [0, 5, 7, 12],
+      ]),
       phrases: pick([6, 7, 8]),
+      grit: form === "Dub Cut" ? 0.14 : form === "Late Night" ? 0.06 : 0.09,
     };
   }
 
-  // Keep common tones in place. Choose the inversion with the least travel.
-  const bassRoot = (key, degree) => 26 + (key + scale[degree] + 10) % 12;
+  // Keep common tones in place. Choose the inversion with the least travel and
+  // guard against any voice jumping more than a fourth (<= 5 semitones).
+  const bassRoot = (key, scale, degree) => 26 + (key + scale[degree] + 10) % 12;
   let previous = [52, 56, 60, 64];
-  function chordSteps(degree, ninth) {
-    // Use the eleventh over iii instead of rubbing a flat ninth against the root.
-    if (degree === 4) return [2, 6, 8, 12];
-    return [ninth ? (degree === 2 ? 10 : 8) : 0, 2, 4, 6];
+  function chordSteps(mode, degree, ninth) {
+    if (degree === mode.altFifth) return [2, 6, 8, 12];
+    return [ninth ? (degree === mode.avoidNinth ? 10 : 8) : 0, 2, 4, 6];
   }
 
-  function harmony(key, degree, ninth) {
-    const chord = chordSteps(degree, ninth);
-    const pitches = chord.map(offset => 49 + (key + scale[(degree + offset) % 7] + 11) % 12);
+  function harmony(key, mode, degree, ninth) {
+    const chord = chordSteps(mode, degree, ninth);
+    const pitches = chord.map(offset => 49 + (key + mode.scale[(degree + offset) % 7] + 11) % 12);
     pitches.sort((a, b) => a - b);
     let best = Infinity;
     let notes;
     while (pitches[3] <= 71) {
-      const cost = pitches.reduce((sum, note, i) => sum + Math.abs(note - previous[i]), 0)
-        + 0.45 * Math.abs(pitches[0] - 54);
+      let travel = 0;
+      let maxJump = 0;
+      let heldBonus = 0;
+      for (let i = 0; i < 4; i++) {
+        const d = Math.abs(pitches[i] - previous[i]);
+        travel += d;
+        if (d > maxJump) maxJump = d;
+        if (previous.includes(pitches[i])) heldBonus -= 0.45;
+      }
+      const cost = travel + heldBonus + 0.45 * Math.abs(pitches[0] - 54) + (maxJump > 5 ? 80 * maxJump : 0);
       if (cost < best) {
         best = cost;
         notes = pitches.slice();
@@ -110,33 +266,49 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
 
   // Anchor a phrase on a chord tone, then travel by scale steps. Only the
   // long landing notes have to agree exactly with the underlying chord.
-  function melody(key, degrees, { rhythm, shape }, reverse) {
-    const step = i => scale[(i + 14) % 7] + 12 * Math.floor(i / 7);
+  function melody(key, scale, degrees, { rhythm, shape }, reverse) {
+    const step = i => scale[((i % 7) + 7) % 7] + 12 * Math.floor(i / 7);
     const home = i => 58 + (key + step(i) + 2) % 12;
     const choices = [0, 2, 4, 6].map(interval => degrees[0] + interval);
-    const root = pick(choices.filter(i => home(i) >= 61 && home(i) <= 66));
+    const filtered = choices.filter(i => home(i) >= 61 && home(i) <= 66);
+    const root = pick(filtered.length ? filtered : choices);
     const center = home(root);
     return rhythm.map((tick, i) => {
       const offset = reverse ? -shape[i] : shape[i];
-      const note = center + step(root + offset) - step(root);
+      const raw = center + step(root + offset) - step(root);
+      const note = Math.max(55, Math.min(72, raw));
       const gap = (rhythm[i + 1] ?? 32) - tick;
       return { tick, note, length: Math.min(1.18, gap * (i === 1 ? 0.14 : 0.2)) };
     });
   }
 
   // Treat each eight bars as a mixer pass. One part recedes by bar four
-  // and comes back by bar eight. Bass color and room depth take all eight.
-  let desk = { chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32, width: 1 };
+  // and comes back by bar eight. Bass color, room, shimmer, chorus, tape wear
+  // and optional quiet rain breath evolve across the whole phrase.
+  let desk = {
+    chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32, width: 1,
+    shimmer: 0, chorus: 0.24, tapeWear: 0.35, echoFb: 0.32, djHp: 24, rain: 0, grit: 0.08,
+  };
   let focus;
-  function mixPhrase(breakdown, returning, bridge, opensOut) {
+  function mixPhrase(breakdown, returning, bridge, opensOut, form, grit, phrase) {
     focus = breakdown ? "break" : returning ? "hats" : bridge ? "chords"
+      : form === "Dub Cut" && phrase === 1 ? "echo"
       : change(["chords", "hats", "echo"], focus);
     const entry = desk;
+    const slowIntro = form === "Slow Bloom" && phrase === 0;
+    const dubBreak = form === "Dub Cut" && breakdown;
+    const nightBreak = (form === "Late Night" || form === "Slow Bloom") && breakdown;
     const middle = {
       width: breakdown ? 0.22 : returning ? 1.19 : opensOut ? 0.45 : 1.1,
-      chords: breakdown ? -36 : focus === "chords" ? -26 - random() * 5 : -5 - random() * 7,
+      chords: breakdown ? -36 : slowIntro ? -28 : focus === "chords" ? -26 - random() * 5 : -5 - random() * 7,
       hats: breakdown ? -7 : focus === "hats" ? -5 - random() * 2 : -1.5,
-      echo: focus === "echo" ? 1.9 : 0.6 + random() * 0.6,
+      echo: focus === "echo" || dubBreak ? 1.9 : 0.6 + random() * 0.6,
+      shimmer: breakdown ? 0.34 : bridge ? 0.22 : returning ? 0.14 : 0.04,
+      chorus: breakdown ? 0.34 : returning ? 0.36 : 0.18 + random() * 0.12,
+      tapeWear: breakdown ? 0.72 : form === "Late Night" ? 0.58 : 0.28 + random() * 0.3,
+      echoFb: focus === "echo" || dubBreak ? 0.42 : 0.24 + random() * 0.12,
+      djHp: dubBreak ? 165 : slowIntro ? 85 : 24,
+      rain: nightBreak ? 0.075 : breakdown ? 0.045 : 0,
     };
     desk = {
       width: bridge ? 0.62 : returning ? 1.24 : opensOut ? 1.16 : 0.54,
@@ -145,6 +317,13 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       bass: entry.bass >= 0 ? -1.5 - random() * 2 : 0.5 + random(),
       echo: 0.65 + random() * 0.6,
       room: breakdown || focus === "echo" ? 0.68 : 0.17 + random() * 0.22,
+      shimmer: bridge ? 0.26 : returning ? 0.18 : 0.02,
+      chorus: returning ? 0.34 : 0.20 + random() * 0.10,
+      tapeWear: 0.22 + random() * 0.38,
+      echoFb: form === "Dub Cut" ? 0.38 : 0.26 + random() * 0.10,
+      djHp: 24,
+      rain: form === "Late Night" && bridge ? 0.03 : 0,
+      grit,
     };
     return bar => {
       const glide = (a, b, t) => a + (b - a) * (1 - Math.cos(Math.PI * t)) / 2;
@@ -155,6 +334,9 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         chords: arc("chords"), hats: arc("hats"), echo: arc("echo"), width: arc("width"),
         bass: glide(entry.bass, desk.bass, (bar + 1) / 8),
         room: glide(entry.room, desk.room, (bar + 1) / 8),
+        shimmer: arc("shimmer"), chorus: arc("chorus"), tapeWear: arc("tapeWear"),
+        echoFb: arc("echoFb"), djHp: arc("djHp"), rain: arc("rain"),
+        grit: glide(entry.grit, desk.grit, (bar + 1) / 8),
       };
     };
   }
@@ -163,7 +345,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
   let current = song();
   while (true) {
     const next = song(current);
-    const sections = progression(current.phrases, current.key, next.key);
+    const sections = progression(current.mode, current.phrases, current.key, next.key);
     for (const [phrase, degrees] of sections.entries()) {
       const bridge = phrase === current.phrases;
       const breakdown = phrase === 3;
@@ -172,96 +354,161 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       const groove = phrase === 2 || phrase === 4 ? current.alternate : current.groove;
       const riff = pick([[2, 7, 10], [0, 6, 11], [3, 8, 14]]);
       const invert = phrase === 2 || phrase === 4;
-      const call = melody(current.key, degrees, current.call, invert);
-      const reply = melody(current.key, degrees.slice(4), current.response, invert);
+      const call = melody(current.key, current.mode.scale, degrees, current.call, invert);
+      const reply = melody(current.key, current.mode.scale, degrees.slice(4), current.response, invert);
       const pickups = pick([[1, 7], [2, 6], [3, 7]]);
       // Leave the blend and the first half of the breakdown to breathe.
       const fillBar = bridge ? -1 : breakdown ? 7 : phrase === 0 ? 3 : pick([3, 7, 7, -1]);
       // Sometimes the reply opens out. Other times the ensemble steps
       // away to expose the bass and the answering instrument.
       const opensOut = phrase === 0 || breakdown || (phrase > 1 && !answer);
-      const automate = mixPhrase(breakdown, returning, bridge, opensOut);
+      const automate = mixPhrase(breakdown, returning, bridge, opensOut, current.form, current.grit, phrase);
       // Let one side of the dialogue trail into the gap. Leave the blend dry.
       const echoBar = bridge ? -1 : breakdown ? 5 : pick([1, 5]);
       const loosen = breakdown ? 0.013 : returning ? -0.011 : pick([-0.012, -0.008, 0.008, 0.012]);
+      const halfTimeBreak = breakdown && (current.form === "Slow Bloom" || current.form === "Late Night");
+      const dubActive = current.form === "Dub Cut" && !bridge && (phrase === 1 || phrase === 4);
+
       for (let bar = 0; bar < 8; bar++) {
         const mix = bridge ? (bar + 0.5) / 8 : 0;
         const active = mix < 0.5 ? current : next;
         const feel = mix < 0.5 ? groove : next.groove;
         const side = bar % 2;
         const degree = degrees[bar];
-        const notes = harmony(current.key, degree, bar % 4 !== 3 || degree === degrees[bar - 1]);
-        const bass = bassRoot(current.key, degree);
+        const notes = harmony(current.key, current.mode, degree, bar % 4 !== 3 || degree === degrees[bar - 1]);
+        const bass = bassRoot(current.key, current.mode.scale, degree);
         const nextDegree = degrees[bar + 1] ?? sections[phrase + 1]?.[0] ?? degree;
-        const following = bassRoot(current.key, nextDegree);
+        const following = bassRoot(current.key, current.mode.scale, nextDegree);
         const events = [];
         const turnaround = bar % 4 === 3;
         const pickupBar = pickups.includes(bar);
         const hasFill = bar === fillBar;
         const push = 0.006 * Math.sin(bar * Math.PI / 2);
+
         function add(voice, step, velocity, note, length, pan = 0, lag = 0, level = 1) {
           const grid = step / 4;
           // The band leans together for four bars, then pulls back. Keep
           // the kick's own touch and let the offbeats share the same swing.
+          const whole = Math.floor(step);
           const lean = Math.sin(Math.PI * (bar + grid / 4) / 4);
-          const swing = (feel.swing + loosen * lean) * (step % 4 === 2 ? 1 : step % 2 ? 0.48 : 0);
-          const pocket = voice === "Kick" ? push : (voice === "Hat" ? -0.007 : lag) + 0.32 * loosen * lean;
-          const time = Math.max(0, grid + swing + pocket + (random() - 0.5) * 0.009);
+          const swing = (feel.swing + loosen * lean) * (whole % 4 === 2 ? 1 : whole % 2 ? 0.48 : 0);
+          const hatOff = voice === "Hat" && feel.hatMicro ? feel.hatMicro[whole % 4] : -0.007;
+          const pocket = voice === "Kick" ? push
+            : (voice === "Hat" ? hatOff : lag) + 0.32 * loosen * lean;
+          const rawTime = grid + swing + pocket + (random() - 0.5) * 0.009;
+          const time = Math.max(0, Math.min(3.96, rawTime));
           const touch = (0.94 + random() * 0.06) * (voice === "Kick" ? 1 : 1 + 0.045 * lean);
-          const event = { voice, time, level, velocity: Math.min(1, velocity * touch), note, length, pan };
+          const event = { voice, time, level, velocity: Math.min(1, Math.max(0.05, velocity * touch)), note, length, pan };
           events.push(event);
           return event;
         }
 
-        // The kick keeps its two-bar hook. Ghost strokes and open hats mark
-        // the ends of phrases, while the backbeat sits about 20 ms late.
+        // The kick keeps its two-bar hook. Ghost strokes, ratchets, and open
+        // hats mark phrase endings using Elektron-style deterministic conditions.
         const sparse = breakdown && bar < 4;
+        const slowStart = current.form === "Slow Bloom" && phrase === 0 && bar < 4;
         const thin = !bridge && !returning && (bar < 4) === opensOut;
         const full = !bridge && !thin && (returning || bar % 4 < 3);
-        const kicks = sparse ? [0, 10] : feel.kicks[side].slice();
-        // Let the line breathe before a new section. Across a fill, move
-        // only the last kick so the listener can still follow the pocket.
-        if (!sparse && pickupBar) {
+        const kicks = (sparse || slowStart) ? [0, 10] : feel.kicks[side].slice();
+        if (!sparse && !slowStart && pickupBar) {
           if (bar === 7 && kicks.at(-2) >= 10) kicks.pop();
           else kicks[kicks.length - 1] = bar === 7 ? 10 : 13;
         }
-        if (!sparse && bar === 3 && kicks.length > 2) kicks.pop();
-        for (const step of kicks) add("Kick", step, step === 0 ? 1 : step > 12 ? 0.63 : 0.85);
-        const kit = sparse ? "Brush" : phrase === 2 ? "Rim" : active.kit;
-        for (const step of [4, 12]) add(kit, step, step === 4 ? 0.93 : 1, undefined, undefined, 0, active.pocket);
-        if (!sparse && side && !hasFill) add("Snare", bar === 7 ? 15 : 11, 0.28);
-        if (!sparse && pickupBar) add("Snare", 3, 0.21);
-        const hats = mix >= 0.25 ? next.groove.hats : feel.hats;
-        for (const step of hats) {
-          if ((sparse && step % 4) || ((bar === 7 || hasFill) && step > 12)) continue;
-          if (step % 4 && pickupBar && random() < 0.22) continue;
-          const voice = step === 14 && bar % 4 === 3 ? "Open hat" : answer ? "Shaker" : "Hat";
-          add(voice, step, step % 4 === 0 ? 0.84 : step % 2 ? 0.36 : 0.57);
+        if (!sparse && !slowStart && bar === 3 && kicks.length > 2) kicks.pop();
+
+        // Elektron-style conditional ghost kick (2:2 + seeded probability) with PRE tracking.
+        let ghostKickFired = false;
+        if (!sparse && !slowStart && side && feel.ghostKick !== undefined && !hasFill) {
+          const gk = feel.ghostKick;
+          const clear = kicks.every(k => Math.abs(k - gk) >= 2);
+          if (clear && trigHash(sessionSeed, current.id, phrase, bar, 1, gk) < 0.45) {
+            kicks.push(gk);
+            kicks.sort((a, b) => a - b);
+            ghostKickFired = true;
+          }
         }
-        if (!sparse && bar >= 4) {
-          add("Conga", side ? 3 : 7, 0.52);
+        for (const step of kicks) {
+          const isGhost = ghostKickFired && step === feel.ghostKick;
+          const vel = step === 0 ? (sparse ? 0.78 : 1) : isGhost ? 0.44 : step > 12 ? 0.63 : 0.85;
+          add("Kick", step, vel);
+        }
+
+        // Backbeat kit selection: half-time beat-3 sway in dreamy breaks, Brush in sparse starts.
+        const kit = (sparse || slowStart) ? "Brush" : phrase === 2 ? "Rim" : active.kit;
+        const backbeats = halfTimeBreak && bar < 4 ? [8] : [4, 12];
+        for (const step of backbeats) {
+          const hit = add(kit, step, step === 4 ? 0.93 : 1, undefined, undefined, 0, active.pocket);
+          if (dubActive && step === 12 && (bar === 3 || bar === 7)) hit.dubThrow = true;
+          // NEI condition: silky tambourine layers onto backbeats in full/returning sections.
+          if (full && !sparse && !slowStart && (returning || current.form === "Dub Cut")) {
+            if (step === 12 || returning) add("Tambourine", step, 0.38, undefined, undefined, -0.26, active.pocket);
+          }
+        }
+
+        // Ghost snare drags (2:2) and 4:4 ascending snare ratchet pickups (!FILL).
+        if (!sparse && !slowStart && side && !hasFill) {
+          const dragStep = bar === 7 ? 15 : 11;
+          add("Snare", dragStep, 0.28);
+          if (bar === 7 && trigHash(sessionSeed, current.id, phrase, bar, 2, 15) < 0.55) {
+            // Soft 2-hit ascending ratchet into next downbeat (audiolib:seq/elektron-sequencing#R25).
+            add("Snare", 15.48, 0.36);
+          }
+        }
+        if (!sparse && !slowStart && pickupBar && !hasFill) add("Snare", 3, 0.21);
+
+        // Hats: supports standard step grids AND 15-step Euclidean polyrhythmic rotation!
+        let hats = mix >= 0.25 ? next.groove.hats : feel.hats;
+        if (feel.euclidean && !bridge && current.id > 0) {
+          hats = [];
+          for (let s = 0; s < 16; s++) {
+            if (s === 0 || feel.euclidean[(bar * 16 + s) % feel.euclidean.length]) hats.push(s);
+          }
+        }
+        for (const step of hats) {
+          if (((sparse || slowStart) && step % 4) || ((bar === 7 || hasFill) && step > 12)) continue;
+          if (step % 4 && pickupBar && random() < 0.22) continue;
+          const voice = step === 14 && bar % 4 === 3 ? "Open hat"
+            : (answer || slowStart) ? "Shaker" : "Hat";
+          // 4-tier DUSTY CRATES velocity contour.
+          const baseVel = step % 4 === 0 ? 0.84 : step % 2 ? 0.35 : 0.58;
+          add(voice, step, baseVel);
+          // Occasional 32nd-note soft hat flutter (ratchet fade-out) on bar 3/7 upbeat.
+          if (voice === "Hat" && step === 10 && turnaround && !sparse && !hasFill
+            && trigHash(sessionSeed, current.id, phrase, bar, 3, 10) < 0.32) {
+            add("Hat", 10.5, 0.24);
+          }
+        }
+
+        // Syncopated Conga / Woodblock percussion in second half of phrases.
+        if (!sparse && !slowStart && bar >= 4) {
+          const perc = feel.clave ? "Woodblock" : "Conga";
+          add(perc, side ? 3 : 7, perc === "Woodblock" ? 0.40 : 0.52);
           if (side && !hasFill) add("Conga", 14, 0.35);
         }
 
-        // Short syncopated notes leave holes for the kick. Walk into the
-        // next root at a phrase ending instead of picking unrelated notes.
-        const pattern = sparse ? [0, 10] : feel.bass[side].slice();
-        if (!sparse && pickupBar && pattern.at(-1) < 13) pattern.push(14);
-        if (!sparse && bar === 3) pattern.splice(1, pattern.length - 1, 6, 13);
+        // Short syncopated bass notes leave holes for the kick. Walk into the
+        // next root at a phrase ending; answer PRE ghost kicks cleanly.
+        const pattern = (sparse || slowStart) ? [0, 10] : feel.bass[side].slice();
+        if (!sparse && !slowStart && pickupBar && pattern.at(-1) < 13) pattern.push(14);
+        if (!sparse && !slowStart && bar === 3) pattern.splice(1, pattern.length - 1, 6, 13);
         const bassVoice = mix < 0.625 ? current.bass : next.bass;
         pattern.forEach((step, i) => {
           const space = ((pattern[i + 1] ?? 16) - step) / 4;
           const pickup = turnaround && bar < 7 && i === pattern.length - 1;
-          const interval = side && i === 1 ? 7 : active.bassLine[i % 4];
-          const note = pickup ? following + (following <= bass ? 1 : -1) : bass + interval;
+          const interval = (ghostKickFired && i === 1 && bass + 12 <= 47) ? 12
+            : side && i === 1 ? 7 : active.bassLine[i % 4];
+          const rawNote = pickup ? following + (following <= bass ? 1 : -1) : bass + interval;
+          const note = Math.max(26, Math.min(step === 0 ? 47 : 54, rawNote));
           const sustain = step === 0 ? 0.91 : pickup ? 0.83 : (step % 2 ? 0.52 : 0.76);
           add(bassVoice, step, i === 0 ? 1 : pickup ? 0.61 : 0.79, note, space * sustain, 0, 0.026);
         });
 
-        // Change the playing technique along with the instrument. The
-        // shortest chops leave entire beats to the rhythm section.
-        const backing = bridge || returning ? current.home : breakdown ? "Nylon guitar"
-          : phrase === 2 ? current.keys : answer ? current.contrast : current.home;
+        // Change the playing technique along with the instrument.
+        const backing = bridge || returning ? current.home
+          : breakdown ? current.breakVoice
+          : phrase === 2 ? current.keys
+          : answer ? current.contrast : current.home;
+
         function accompany(voice, level) {
           function chord(step, indexes, length, gain, spread) {
             indexes.forEach((i, j) => {
@@ -270,11 +517,20 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
               if (voice.endsWith("guitar")) event.double = full && level > 0.6;
             });
           }
-          if (voice === "Tape strings") {
-            chord(0, side ? [1, 3] : [0, 2], 3.76, 0.84, 0.034);
+          if (voice === "Tape strings" || voice === "Soft focus") {
+            chord(0, side ? [1, 3] : [0, 2], 3.76, voice === "Soft focus" ? 0.78 : 0.84, 0.034);
           } else if (voice === "Pulse synth") {
             chord(side ? 3 : 1, thin ? [1, 3] : [0, 1, 3], side ? 0.62 : 1.13, 0.92, 0.009);
             if (!thin && !hasFill) chord(side ? 9 : 11, [2, 1], 0.51, 0.69, 0.015);
+          } else if (voice === "Halcyon keys") {
+            // Neo-soul syncopated hybrid synth comping.
+            chord(side ? 2 : 0, thin ? [0, 2] : [0, 1, 3], side ? 1.85 : 1.35, 0.86, 0.015);
+            if (!thin && !hasFill) chord(side ? 10 : 9, [1, 2, 3], 0.72, 0.66, 0.018);
+          } else if (voice === "Tape keys") {
+            // DUSTY CRATES Wurli/Rhodes rootless comping: beat 1 hold, ghost stab, push.
+            chord(0, thin ? [1, 3] : [0, 1, 2, 3], 1.25, 0.84, 0.014);
+            if (!thin && !sparse) chord(6, [1, 2], 0.42, 0.58, 0.012);
+            if (!thin && !hasFill) chord(10, [0, 2, 3], 0.88, 0.74, 0.016);
           } else if (voice === "Muted guitar") {
             chord(riff[0], thin ? [0, 2] : [0, 2, 3], 0.53, 0.97, 0.012);
             chord(riff[1], thin ? [1] : [1, 2], 0.31, 0.68, 0.016);
@@ -292,9 +548,15 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
         accompany(backing, Math.cos(mix * Math.PI / 2));
         if (bridge) accompany(next.home, Math.sin(mix * Math.PI / 2));
         if (full && !hasFill) {
-          // Reserve long bows for the opening lift and final return.
-          if (returning || phrase === 0) accompany("Tape strings", returning ? 0.64 : 0.48);
+          // Reserve long bows / Soft focus pad for opening lift and final return.
+          if (returning || phrase === 0) accompany(current.pad, returning ? 0.64 : 0.48);
           else if (!side) accompany(backing === "Muted guitar" ? "Nylon guitar" : "Muted guitar", 0.44);
+        }
+
+        // Occasional 1ST-bar Glass bowl meditative accent on non-sparse returning/late-night sections.
+        if (current.id > 0 && !sparse && !bridge && bar === 0 && (returning || current.form === "Late Night")
+          && trigHash(sessionSeed, current.id, phrase, bar, 4, 0) < 0.5) {
+          add("Glass bowl", 0, 0.34, notes[3], 2.2, 0.28, 0.015, 0.72);
         }
 
         const response = bar >= 4;
@@ -321,23 +583,31 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
           add(lead, 6, 0.47, notes[3], 0.55, -0.14);
           add(lead, 9, 0.41, notes[2], 0.94, -0.14);
         }
+
         if (hasFill) {
           // Answer on the opposite side from the lead. Use the current
           // voicing and lean into a note shared with the following chord.
-          const choices = ["Nylon guitar", "Vibraphone", "Hollow pluck", "Soft synth", "Rim"];
+          const choices = [
+            "Nylon guitar", "Vibraphone", "Hollow pluck", "Soft synth",
+            "Music box", "Sea glass", "Glass bowl", "Rim", "Woodblock",
+          ];
           if (phrase > 0) choices.push("Electric piano");
           const voice = change(choices.filter(v => v !== kit && v !== lead && v !== backing), lastFill);
           lastFill = voice;
-          const intervals = [0, ...chordSteps(nextDegree, true)];
+          const intervals = [0, ...chordSteps(current.mode, nextDegree, true)];
           const shared = notes.slice(1).filter(n => intervals.some(offset =>
-            (current.key + scale[(nextDegree + offset) % 7]) % 12 === n % 12));
+            (current.key + current.mode.scale[(nextDegree + offset) % 7]) % 12 === n % 12));
           const land = pick(shared.length ? shared : notes.slice(1));
           const neighbor = notes[notes.indexOf(land) + (land === notes[3] ? -1 : 1)];
           const pan = response ? -0.32 : 0.32;
           function hit(step, velocity, note, length) {
-            add(voice, step, velocity, note, length, pan, 0.012).fill = true;
+            const ev = add(voice, step, velocity, note, length, pan, 0.012);
+            // Keep fill strictly within [2, 4) with length not spilling into beat 1.
+            if (ev.time < 2) ev.time = 2;
+            if (length !== undefined && ev.time + ev.length >= 3.98) ev.length = Math.max(0.18, 3.95 - ev.time);
+            ev.fill = true;
           }
-          if (voice === "Rim") {
+          if (voice === "Rim" || voice === "Woodblock") {
             hit(10, 0.31);
             hit(13, 0.45);
             hit(15, 0.24);
@@ -345,6 +615,13 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
             hit(8, 0.46, notes[0], 0.43);
             hit(10, 0.38, neighbor, 0.45);
             hit(13, 0.56, land, 0.54);
+          } else if (voice === "Music box" || voice === "Sea glass") {
+            hit(9, 0.48, notes[1], 0.36);
+            hit(11, 0.42, neighbor, 0.38);
+            hit(14, 0.54, land, 0.36);
+          } else if (voice === "Glass bowl") {
+            hit(9, 0.44, neighbor, 0.72);
+            hit(13, 0.50, land, 0.58);
           } else if (voice === "Vibraphone") {
             hit(9, 0.54, neighbor, 0.74);
             hit(14, 0.45, land, 0.34);
@@ -353,8 +630,11 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
             hit(13, 0.56, land, 0.55);
           }
         }
-        yield { events, track: active.id, keys: mix < 0.5 ? backing : next.home, lead, bridge, notes,
-          automation: automate(bar) };
+        yield {
+          events, track: active.id, keys: mix < 0.5 ? backing : next.home,
+          lead, bridge, notes, form: active.form, mode: active.mode.name, groove: feel.name,
+          automation: automate(bar),
+        };
       }
     }
     current = next;
