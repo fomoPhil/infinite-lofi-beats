@@ -109,6 +109,59 @@ function checkFills() {
   check(voices.size >= 4 && shapes.size >= 4, "Fills lack instrumental or rhythmic variety");
 }
 
+function checkAutomation() {
+  const stream = compose(seeded());
+  const bounds = { chords: [-36, 3], hats: [-7, 1.5], bass: [-3.5, 1.5], echo: [0.6, 1.9], room: [0.17, 0.681] };
+  let previous;
+  const passes = new Set();
+  for (let i = 0; i < 128; i++) {
+    const points = Array.from({ length: 8 }, () => stream.next().value.automation);
+    for (const point of points) {
+      for (const [name, [min, max]] of Object.entries(bounds)) {
+        check(point[name] >= min && point[name] <= max, name + " automation out of range");
+      }
+      if (previous) {
+        check(Math.abs(point.chords - previous.chords) <= 14, "Abrupt backing sweep");
+        check(Math.abs(point.hats - previous.hats) <= 3.1, "Abrupt hat EQ");
+        check(point.bass !== previous.bass, "Static bass color");
+      }
+      previous = point;
+    }
+    const middle = points[3], end = points[7];
+    check(middle.chords < end.chords && middle.hats < end.hats, "Unresolved EQ pass");
+    if (middle.chords < -24) passes.add("backing");
+    if (middle.hats < -4) passes.add("hats");
+    if (middle.echo > 1.5) passes.add("delay");
+  }
+  check(passes.size === 3, "Missing mix variation");
+}
+
+// Compare the same strikes through two mixer settings, with matching
+// noise and timing. The kick is dry and should cancel between the renders.
+async function checkPartMix() {
+  const rate = 44100;
+  const open = { chords: 0, hats: 0, bass: 0, echo: 0.7, room: 0.2 };
+  const dark = { chords: -36, hats: -7, bass: -3, echo: 1.9, room: 0.68 };
+  async function render(automation) {
+    const ctx = new OfflineAudioContext(2, 5 * rate, rate);
+    const studio = createStudio(ctx, 0.25, seeded());
+    studio.schedule({ events: [], automation }, 0);
+    for (const [time, voice, note] of [[1, "Kick"], [1.7, "Hat"], [2.1, "Felt piano", 69],
+      [3, "Vibraphone", 67], [4, "Snare"]]) {
+      studio.schedule({ events: [{ voice, note, time: 0, length: 0.45, velocity: 0.9, pan: 0 }] }, time);
+    }
+    return (await ctx.startRendering()).getChannelData(0);
+  }
+  const a = await render(open), b = await render(dark);
+  const power = (data, start, end) => data.subarray(start * rate, end * rate).reduce((sum, v) => sum + v * v, 0);
+  const ratio = (start, end) => power(b, start, end) / power(a, start, end);
+  check(power(a, 1, 1.5) > 1 && Math.abs(ratio(1, 1.5) - 1) < 0.0001, "EQ changed the kick");
+  check(ratio(1.7, 1.76) < 0.7, "Hat shelf ineffective");
+  check(ratio(2.1, 2.2) < 0.85, "Backing filter ineffective");
+  check(ratio(3.37, 3.48) > 1.25, "Echo send ineffective");
+  check(ratio(4.32, 4.55) > 2, "Drum room send ineffective");
+}
+
 async function checkBass() {
   const ctx = new OfflineAudioContext(2, 24000, 48000);
   const studio = createStudio(ctx, 60 / 74, seeded());
@@ -293,6 +346,8 @@ function checkStrings(rate) {
 async function run() {
   checkPhrasing();
   checkFills();
+  checkAutomation();
+  await checkPartMix();
   await checkBass();
   checkMix();
   await checkTouch();

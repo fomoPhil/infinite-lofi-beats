@@ -88,6 +88,39 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
     });
   }
 
+  // Treat each eight bars as a mixer pass. One part recedes by bar four
+  // and comes back by bar eight. Bass color and room depth take all eight.
+  let desk = { chords: 0, hats: 0, bass: 0, echo: 1, room: 0.32 };
+  let focus;
+  function mixPhrase(breakdown, returning, bridge) {
+    focus = breakdown ? "break" : returning ? "hats" : bridge ? "chords"
+      : change(["chords", "hats", "echo"], focus);
+    const entry = desk;
+    const middle = {
+      chords: breakdown ? -36 : focus === "chords" ? -26 - random() * 5 : -5 - random() * 7,
+      hats: breakdown ? -7 : focus === "hats" ? -5 - random() * 2 : -1.5,
+      echo: focus === "echo" ? 1.9 : 0.6 + random() * 0.6,
+    };
+    desk = {
+      chords: -5 + random() * 8,
+      hats: -1 + random() * 2.5,
+      bass: entry.bass >= 0 ? -1.5 - random() * 2 : 0.5 + random(),
+      echo: 0.65 + random() * 0.6,
+      room: breakdown || focus === "echo" ? 0.68 : 0.17 + random() * 0.22,
+    };
+    return bar => {
+      const glide = (a, b, t) => a + (b - a) * (1 - Math.cos(Math.PI * t)) / 2;
+      const arc = part => bar < 4
+        ? glide(entry[part], middle[part], (bar + 1) / 4)
+        : glide(middle[part], desk[part], (bar - 3) / 4);
+      return {
+        chords: arc("chords"), hats: arc("hats"), echo: arc("echo"),
+        bass: glide(entry.bass, desk.bass, (bar + 1) / 8),
+        room: glide(entry.room, desk.room, (bar + 1) / 8),
+      };
+    };
+  }
+
   let lastFill;
   let current = song();
   while (true) {
@@ -108,6 +141,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
       const pickups = pick([[1, 7], [2, 6], [3, 7]]);
       // Leave the blend and the first half of the breakdown to breathe.
       const fillBar = bridge ? -1 : breakdown ? 7 : phrase === 0 ? 3 : pick([3, 7, 7, -1]);
+      const automate = mixPhrase(breakdown, returning, bridge);
       for (let bar = 0; bar < 8; bar++) {
         const mix = bridge ? (bar + 0.5) / 8 : 0;
         const active = mix < 0.5 ? current : next;
@@ -190,7 +224,7 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
           } else if (voice === "Muted guitar") {
             chord(riff[0], [0, 2, 3], 0.53, 0.97, 0.012);
             chord(riff[1], [1, 2], 0.31, 0.68, 0.016);
-            if (!side || bar >= 4) chord(riff[2], [3, 2, 1], 0.47, 0.83, 0.009);
+            if (!hasFill && (!side || bar >= 4)) chord(riff[2], [3, 2, 1], 0.47, 0.83, 0.009);
           } else if (voice === "Nylon guitar") {
             for (const [i, step] of [0, 3, 6, side ? 9 : 10].entries()) {
               chord(step, [side ? [0, 2, 1, 3][i] : i], 1.64, i ? 0.8 : 1, 0);
@@ -260,7 +294,8 @@ function* compose(random = () => crypto.getRandomValues(new Uint32Array(1))[0] /
             hit(13, 0.56, land, 0.55);
           }
         }
-        yield { events, track: active.id, keys: mix < 0.5 ? backing : next.home, lead, bridge, notes };
+        yield { events, track: active.id, keys: mix < 0.5 ? backing : next.home, lead, bridge, notes,
+          automation: automate(bar) };
       }
     }
     current = next;

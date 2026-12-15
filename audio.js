@@ -138,7 +138,14 @@ function createMaster(ctx) {
 
 function createStudio(ctx, beat, random) {
   const { input, volume } = createMaster(ctx);
-  const keys = new GainNode(ctx);
+  // The lead, kick and bass bypass the backing filter. Only cymbals and
+  // shakers see the high shelf, so a dark hat pass keeps the snare intact.
+  const hzLimit = ctx.sampleRate * 0.45;
+  const keys = new BiquadFilterNode(ctx, { type: "lowpass", frequency: Math.min(5400, hzLimit), Q: -3 });
+  const hats = new BiquadFilterNode(ctx, { type: "highshelf", frequency: Math.min(4200, hzLimit), gain: 0 });
+  const bassColor = new BiquadFilterNode(ctx, { type: "highshelf", frequency: 155, gain: 0 });
+  const echoSend = new GainNode(ctx);
+  const drumRoom = new GainNode(ctx, { gain: 0.32 });
   const guitarBody = new BiquadFilterNode(ctx, { type: "peaking", frequency: 198, Q: 2.4, gain: 2.7 });
   const neck = new BiquadFilterNode(ctx, { type: "peaking", frequency: 423, Q: 2, gain: 1.6 });
   guitarBody.connect(neck).connect(keys);
@@ -153,16 +160,18 @@ function createStudio(ctx, beat, random) {
   const accents = new GainNode(ctx);
   const duck = new GainNode(ctx);
   const lowEnd = new GainNode(ctx);
+  bassColor.connect(lowEnd);
+  hats.connect(drums);
   lowEnd.connect(input);
   drums.connect(percussionTone);
   percussionTone.connect(new GainNode(ctx, { gain: 0.72 })).connect(input);
   percussionTone.connect(crush).connect(new GainNode(ctx, { gain: 0.43 })).connect(input);
-  accents.connect(keys);
   duck.connect(new GainNode(ctx, { gain: 1.11 })).connect(input);
 
   // Worn tape on the harmonic bus only. Its speed wavers slowly with a
   // smaller flutter riding on top. Keep the kick, bass and snare centered.
   const tape = new DelayNode(ctx, { delayTime: 0.008, maxDelayTime: 0.02 });
+  accents.connect(tape);
   for (const [frequency, depth] of [[0.29, 0.00124], [4.13, 0.000043]]) {
     const speed = new OscillatorNode(ctx, { frequency });
     speed.connect(new GainNode(ctx, { gain: depth })).connect(tape.delayTime);
@@ -173,11 +182,11 @@ function createStudio(ctx, beat, random) {
 
   // Two quiet, dark echoes behind the melodic accents. No feedback loop.
   const dark = new BiquadFilterNode(ctx, { frequency: 1790, Q: -3 });
-  accents.connect(dark);
+  accents.connect(echoSend).connect(dark);
   for (const [beats, pan, gain] of [[0.75, 0.46, 0.19], [1.5, -0.38, 0.076]]) {
     const delay = new DelayNode(ctx, { delayTime: beat * beats, maxDelayTime: 2 });
     dark.connect(delay).connect(new StereoPannerNode(ctx, { pan }))
-      .connect(new GainNode(ctx, { gain })).connect(keys);
+      .connect(new GainNode(ctx, { gain })).connect(tape);
   }
 
   // Generate the room response and drum noise locally, once per session.
@@ -199,8 +208,29 @@ function createStudio(ctx, beat, random) {
   const reverb = new ConvolverNode(ctx, { buffer: room, disableNormalization: true });
   const roomTone = new BiquadFilterNode(ctx, { frequency: 3300, Q: -4 });
   rolloff.connect(reverb);
-  percussionTone.connect(new GainNode(ctx, { gain: 0.32 })).connect(reverb);
+  percussionTone.connect(drumRoom).connect(reverb);
   reverb.connect(roomTone).connect(new GainNode(ctx, { gain: 0.44 })).connect(input);
+
+  // audiolib:web/web-audio#R11, R12
+  // Anchor once, then join bar endpoints on the audio clock. Reading .value
+  // again here would read the current sound, several bars behind the queue.
+  let automationStarted = false;
+  function automate(target, start) {
+    const end = start + 4 * beat;
+    if (!automationStarted) {
+      for (const param of [keys.frequency, hats.gain, bassColor.gain, echoSend.gain, drumRoom.gain]) {
+        param.setValueAtTime(param.value, start);
+      }
+      automationStarted = true;
+    }
+    // audiolib:web/web-audio-dsp#R3, R8
+    const cutoff = Math.min(hzLimit, Math.max(10, 5400 * 2 ** (target.chords / 12)));
+    keys.frequency.exponentialRampToValueAtTime(cutoff, end);
+    hats.gain.linearRampToValueAtTime(target.hats, end);
+    bassColor.gain.linearRampToValueAtTime(target.bass, end);
+    echoSend.gain.linearRampToValueAtTime(target.echo, end);
+    drumRoom.gain.linearRampToValueAtTime(target.room, end);
+  }
 
   function play(source, output, time, peak, attack, length, sustain, release) {
     const amp = new GainNode(ctx);
@@ -239,7 +269,7 @@ function createStudio(ctx, beat, random) {
     const bass = ["Upright", "Sub", "Finger bass"].includes(voice);
     const muted = voice === "Muted guitar";
     const guitar = muted || voice === "Nylon guitar";
-    const output = bass ? lowEnd : new StereoPannerNode(ctx, { pan });
+    const output = bass ? bassColor : new StereoPannerNode(ctx, { pan });
     const lead = ["Vibraphone", "Hollow pluck", "Soft synth", "Bamboo flute", "Muted brass"].includes(voice);
     if (!bass) {
       const level = new GainNode(ctx, { gain: event.level ?? 1 });
@@ -383,11 +413,12 @@ function createStudio(ctx, beat, random) {
     }
   }
 
-  function drum(voice, time, velocity) {
+  function drum(event, time) {
+    const { voice, velocity } = event;
     const hat = voice === "Hat" || voice === "Shaker" || voice === "Open hat";
-    const pan = hat ? 0.24 : -0.105;
+    const pan = event.fill ? event.pan : hat ? 0.24 : -0.105;
     const out = voice === "Kick" ? input : new StereoPannerNode(ctx, { pan });
-    if (out !== input) out.connect(drums);
+    if (out !== input) out.connect(hat ? hats : drums);
     const pitch = 0.975 + 0.05 * random();
     const hit = velocity * (0.95 + 0.1 * random());
 
@@ -463,11 +494,12 @@ function createStudio(ctx, beat, random) {
 
   function schedule(bar, start) {
     let downbeat;
+    if (bar.automation) automate(bar.automation, start);
     for (const event of bar.events) {
       const time = start + event.time * beat;
       if (event.note !== undefined) pitched(event, time);
       else {
-        const source = drum(event.voice, time, event.velocity);
+        const source = drum(event, time);
         if (event.voice === "Kick" && !downbeat) downbeat = source;
       }
     }
