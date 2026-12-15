@@ -51,6 +51,7 @@ function paintDusk() {
     [0, "#27234e"], [0.23, "#584b8c"], [0.46, "#a16fa7"],
     [0.64, "#ee8c9b"], [0.8, "#ffb17a"], [1, "#ffe49a"],
   ]);
+  const stars = [];
   for (let i = 0; i < w * 0.26; i++) {
     const x = range(0, w);
     const y = range(0, Math.floor(h * 0.38));
@@ -59,6 +60,9 @@ function paintDusk() {
       box(x - 1, y, 3, 1, "#ffe2c590");
       box(x, y - 1, 1, 3, "#ffe2c590");
       box(x, y, 1, 1, "#fff4dd");
+    } else if (y < h * 0.08 || (x > w * 0.34 && x < w * 0.65 && y < h * 0.28)) {
+      // Only twinkle in open sky, clear of the clouds and wires.
+      stars.push({ x, y, phase: i, speed: 0.45 + (i % 13) * 0.06 });
     }
   }
   glow(sun, ySun, radius * 5, "#ffa45bcc");
@@ -219,7 +223,9 @@ function paintDusk() {
     glow(x, top, 4, "#ff695e");
     box(x, top, 1, 1, "#fff1c0");
   }
-  tower(Math.round(w * 0.314), horizon + 6, Math.round(79 * unit));
+  const towerX = Math.round(w * 0.314);
+  const towerHeight = Math.round(79 * unit);
+  tower(towerX, horizon + 6, towerHeight);
 
   const ink = "#171833";
   const shade = "#28213e";
@@ -311,7 +317,78 @@ function paintDusk() {
       }
     }
   }
+
+  // Cache the finished pixel art. Only the light changes between frames.
+  const still = document.createElement("canvas");
+  still.width = w;
+  still.height = h;
+  still.getContext("2d").drawImage(canvas, 0, 0);
+  const twilight = ctx.createLinearGradient(0, 0, 0, ySun);
+  twilight.addColorStop(0, "#100d40");
+  twilight.addColorStop(0.55, "#572274");
+  twilight.addColorStop(1, "#57227400");
+
+  const glints = [];
+  for (let y = horizon + 2; y < ledge; y++) {
+    const depth = (y - horizon) / (ledge - horizon);
+    const spread = radius * (0.65 + depth * 1.7);
+    const x = range(sun - spread, sun + spread);
+    // Leave room for the drift on either side of the reflection.
+    if (x < w * 0.37 + 6 || x > cat - 28) continue;
+    glints.push({ x, y, width: range(2, 6), drift: 2 + depth * 4,
+      phase: random(), period: 3 + random() * 4 });
+  }
+
+  return function draw(seconds) {
+    ctx.drawImage(still, 0, 0);
+    if (seconds === undefined) return;
+
+    ctx.globalAlpha = 0.12 * (1 - Math.cos(seconds * 0.031));
+    box(0, 0, w, ySun, twilight);
+    for (const star of stars) {
+      ctx.globalAlpha = 0.7 * ((1 + Math.sin(star.phase + seconds * star.speed)) / 2) ** 3;
+      box(star.x, star.y, 1, 1, "#fff4dd");
+    }
+
+    const beaconY = horizon + 6 - towerHeight;
+    ctx.globalAlpha = 0.8 * ((1 - Math.cos(seconds * 1.1)) / 2) ** 4;
+    glow(towerX, beaconY, 5, "#ff695e");
+    ctx.globalAlpha = 1;
+    box(towerX, beaconY, 1, 1, "#fff1c0");
+
+    for (const glint of glints) {
+      const phase = (glint.phase + seconds / glint.period) % 1;
+      const light = Math.sin(Math.PI * phase) ** 2;
+      ctx.globalAlpha = 0.72 * light;
+      const x = glint.x + (phase * 2 - 1) * glint.drift;
+      box(x, glint.y, 1 + glint.width * light, 1, "#fff1af");
+    }
+    ctx.globalAlpha = 1;
+  };
 }
 
-paintDusk();
-window.addEventListener("resize", paintDusk);
+function watchDusk() {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let draw, timer;
+  let seconds = 0;
+  function update() {
+    clearInterval(timer);
+    if (document.hidden) return;
+    draw ??= paintDusk();
+    if (reduced.matches) return draw();
+    draw(seconds);
+    timer = setInterval(() => {
+      seconds += 0.125;
+      draw(seconds);
+    }, 125);
+  }
+  window.addEventListener("resize", () => {
+    draw = null;
+    update();
+  });
+  document.addEventListener("visibilitychange", update);
+  reduced.addEventListener("change", update);
+  update();
+}
+
+watchDusk();
